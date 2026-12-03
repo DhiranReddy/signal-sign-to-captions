@@ -476,6 +476,17 @@ main {
   opacity: 0.72;
 }
 
+.readout-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  opacity: 0.72;
+}
+
 .meter {
   height: 3px;
   border-radius: 999px;
@@ -569,6 +580,48 @@ main {
   font-size: 13px;
   color: var(--ink-soft);
   min-height: 1.35em;
+}
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.suggestions[hidden] {
+  display: none;
+}
+
+.suggestion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--sand);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.suggestion-chip:hover {
+  background: var(--sand-deep);
+  border-color: var(--clay);
+}
+
+.suggestion-chip kbd {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 4px;
 }
 
 /* ---------------------------------------------------------- history */

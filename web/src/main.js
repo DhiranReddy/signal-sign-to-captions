@@ -14,16 +14,16 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=13";
-import { SpellCorrector, WordProcessor } from "./words.js?v=13";
-import { Speaker } from "./speech.js?v=13";
+} from "./classifier.js?v=14";
+import { SpellCorrector, WordProcessor } from "./words.js?v=14";
+import { Speaker } from "./speech.js?v=14";
 import {
   groupLabels, shapeFor, MOTION_LETTERS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
-} from "./guide.js?v=13";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=13";
-import { Calibration, MIN_SAMPLES } from "./calibration.js?v=13";
-import { Recognizer } from "./recognizer.js?v=13";
-import { sfx } from "./audio.js?v=13";
+} from "./guide.js?v=14";
+import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=14";
+import { Calibration, MIN_SAMPLES } from "./calibration.js?v=14";
+import { Recognizer } from "./recognizer.js?v=14";
+import { sfx } from "./audio.js?v=14";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -94,8 +94,9 @@ const dom = Object.fromEntries(
   [
     "viewport", "video", "overlay", "onboard", "onboard-note", "start-btn",
     "hud", "fps-pill", "mode-pill", "readout", "readout-label", "readout-pct",
-    "readout-meter", "hold", "hold-fill", "hold-text",
-    "caption", "caption-sub", "correction", "speak-all-btn",
+    "readout-meter", "readout-meta", "readout-source", "readout-alt",
+    "hold", "hold-fill", "hold-text",
+    "caption", "suggestions", "caption-sub", "correction", "speak-all-btn",
     "history", "download-btn", "export-format", "session-stats",
     "mode-hint", "model-toggle", "hold-range", "hold-out", "pause-range", "pause-out",
     "speak-toggle", "voice-fields", "voice-select", "rate-range", "rate-out",
@@ -371,8 +372,7 @@ function buildGuideDetail(panel, item) {
     body.append(
       calloutEl(
         "Motion sign",
-        `${item.text} is drawn in the air in real ASL. This recogniser only sees
-         still shapes, so held still it will read as another sign.`,
+        `${item.text} is drawn in the air — motion tracking detects the trajectory automatically after ~0.5s.`,
       ),
     );
   }
@@ -387,6 +387,21 @@ function buildGuideDetail(panel, item) {
       ),
     );
   }
+
+  const teachBtn = document.createElement("button");
+  teachBtn.type = "button";
+  teachBtn.className = "btn btn-quiet btn-sm";
+  teachBtn.style.marginTop = "10px";
+  teachBtn.textContent = `Teach your hand “${item.text}”`;
+  teachBtn.addEventListener("click", () => {
+    dom.calibSelect.value = item.label;
+    refreshCalibrationUI();
+    dom.guideDialog.close();
+    dom.calibSelect.scrollIntoView({ block: "center", behavior: "smooth" });
+    dom.calibSelect.focus();
+    toast(state.running ? `Selected ${item.text} — click Record when ready` : `Selected ${item.text} — enable camera to record`);
+  });
+  body.append(teachBtn);
 
   panel.append(diagram, body);
 }
@@ -620,11 +635,12 @@ function loop() {
  */
 function step(landmarks, handedness, now) {
   const { recognizer, words } = state;
-  const { label, confidence, category, source } = recognizer.recognize(
+  const { label, confidence, category, source, runnerUp } = recognizer.recognize(
     landmarks,
     handedness,
     dom.overlay.width,
     dom.overlay.height,
+    now,
   );
 
   if (landmarks && state.recording) {
@@ -642,6 +658,7 @@ function step(landmarks, handedness, now) {
     dom.readoutLabel.textContent = `Recording ${labelToText(state.recording.label)}`;
     dom.readoutPct.textContent = `${state.recording.taken} / ${RECORD_TARGET}`;
     dom.readoutMeter.style.width = `${(state.recording.taken / RECORD_TARGET) * 100}%`;
+    if (dom.readoutMeta) dom.readoutMeta.hidden = true;
     dom.hold.hidden = true;
     return;
   }
@@ -664,6 +681,7 @@ function step(landmarks, handedness, now) {
     dom.readoutLabel.textContent = landmarks ? "Reading…" : "No hand detected";
     dom.readoutPct.textContent = "";
     dom.readoutMeter.style.width = "0%";
+    if (dom.readoutMeta) dom.readoutMeta.hidden = true;
     dom.hold.hidden = true;
     render();
     return;
@@ -671,11 +689,41 @@ function step(landmarks, handedness, now) {
 
   state.neutralSince = null;
 
+  const SOURCE_NAMES = {
+    you: "Your calibration",
+    model: "Neural MLP",
+    motion: "Motion tracker",
+    rules: "Shape rules",
+  };
   dom.readoutLabel.textContent =
-    source === "you" ? `${text} \u00b7 yours` : text;
+    source === "you" ? `${text} · yours` : text;
   dom.readoutPct.textContent = `${Math.round(confidence * 100)}%`;
   dom.readoutMeter.style.width = `${Math.round(confidence * 100)}%`;
+  if (dom.readoutMeta) {
+    dom.readoutMeta.hidden = false;
+    dom.readoutSource.textContent = SOURCE_NAMES[source] || "";
+    dom.readoutAlt.textContent =
+      runnerUp && runnerUp.confidence >= 0.08
+        ? `alt: ${labelToText(runnerUp.label)} ${Math.round(runnerUp.confidence * 100)}%`
+        : "";
+  }
   words.setPreview(text);
+
+  if (source === "motion") {
+    if (now >= state.cooldownUntil) {
+      words.addGesture(text, category);
+      state.lastCommitted = text;
+      state.cooldownUntil = now + COOLDOWN_MS;
+      state.currentLabel = null;
+      state.holdStart = 0;
+      words.clearPreview();
+      dom.hold.hidden = true;
+      sfx.playLock();
+      commitFeedback(words.lastCommitted);
+    }
+    render();
+    return;
+  }
 
   if (label !== state.currentLabel) {
     state.currentLabel = label;
@@ -877,13 +925,41 @@ function render() {
     }
   }
 
-  dom.captionSub.textContent = words.preview ? `Holding “${words.preview}”` : " ";
+  dom.captionSub.textContent = words.preview ? `Holding “${words.preview}”` : "\u00a0";
   dom.correction.textContent = words.lastCorrection
     ? `corrected → ${words.lastCorrection}`
     : "";
   dom.undoBtn.disabled = !words.canUndo;
 
+  if (dom.suggestions) {
+    const hints = words.suggestions;
+    dom.suggestions.replaceChildren();
+    if (hints.length) {
+      dom.suggestions.hidden = false;
+      hints.forEach((word, idx) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "suggestion-chip";
+        const kbd = document.createElement("kbd");
+        kbd.textContent = String(idx + 1);
+        chip.append(kbd, document.createTextNode(word));
+        chip.addEventListener("click", () => acceptSuggestion(word));
+        dom.suggestions.append(chip);
+      });
+    } else {
+      dom.suggestions.hidden = true;
+    }
+  }
+
   state.channel?.postMessage({ text: committed, live: buffer });
+}
+
+function acceptSuggestion(word) {
+  if (!state.words?.completeBuffer(word)) return;
+  state.lastCommitted = "";
+  sfx.playLock();
+  commitFeedback(state.words.lastCommitted);
+  render();
 }
 
 /* ------------------------------------------------------------- controls */
@@ -1298,6 +1374,10 @@ function onKeyDown(event) {
   } else if (event.key === "Backspace") {
     event.preventDefault();
     state.words.backspace();
+  } else if (event.key >= "1" && event.key <= "4" && state.words.suggestions.length >= Number(event.key)) {
+    event.preventDefault();
+    acceptSuggestion(state.words.suggestions[Number(event.key) - 1]);
+    return;
   } else if (key === "c") {
     state.words.clear();
     state.lastCommitted = "";

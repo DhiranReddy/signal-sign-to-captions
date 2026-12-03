@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..700&family=Inter:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=13" />
+    <link rel="stylesheet" href="./styles.css?v=14" />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👋</text></svg>"
@@ -91,6 +91,10 @@
               <span class="readout-pct" id="readout-pct"></span>
             </div>
             <div class="meter" aria-hidden="true"><i id="readout-meter"></i></div>
+            <div class="readout-meta" id="readout-meta" hidden>
+              <span id="readout-source"></span>
+              <span id="readout-alt"></span>
+            </div>
           </div>
 
           <div class="hold" id="hold" hidden>
@@ -115,6 +119,7 @@
           <p class="caption" id="caption" role="status" aria-live="polite" aria-atomic="false">
             <span class="caption-empty">Your signed words appear here…</span>
           </p>
+          <div class="suggestions" id="suggestions" hidden aria-label="Word completions"></div>
           <p class="caption-sub" id="caption-sub">&nbsp;</p>
         </div>
 
@@ -158,8 +163,7 @@
             <span class="switch-text">Use trained model for letters</span>
           </label>
           <p class="hint hint-tight">
-            A–Z model scoring 90% on held-out photos. Digits and phrases always
-            come from the shape rules. Turn this off to use rules only.
+            Trained A–Z neural network (96.6% held-out accuracy). J, Z &amp; waves use motion tracking; digits &amp; phrases use geometry rules.
           </p>
 
           <label class="field">
@@ -342,6 +346,7 @@
           <li><kbd>F</kbd> toggle mirror video</li>
           <li><kbd>H</kbd> toggle skeleton</li>
           <li><kbd>M</kbd> cycle recognition mode</li>
+          <li><kbd>1</kbd>–<kbd>4</kbd> complete suggested word</li>
           <li><kbd>?</kbd> open this guide</li>
         </ul>
       </div>
@@ -349,7 +354,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="./src/boot-check.js?v=13"></script>
-    <script type="module" src="./src/main.js?v=13"></script>
+    <script src="./src/boot-check.js?v=14"></script>
+    <script type="module" src="./src/main.js?v=14"></script>
   </body>
 </html>

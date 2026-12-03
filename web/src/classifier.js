@@ -7,7 +7,7 @@
  * disagreeing recognizers in the browser buys inconsistency, not accuracy.
  */
 
-import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=13";
+import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=14";
 
 const MIN_CONFIDENCE = 0.56;
 const MIN_MARGIN = 0.1;
@@ -138,11 +138,12 @@ export class GestureClassifier {
     if (best === -1) return { label: null, confidence: 0 };
 
     const confidence = probs[best];
+    const runnerUp = second !== -1 ? { label: this.labels[second], confidence: probs[second] } : null;
     const margin = second === -1 ? confidence : confidence - probs[second];
     if (confidence < MIN_CONFIDENCE || margin < MIN_MARGIN) {
-      return { label: null, confidence };
+      return { label: null, confidence, runnerUp };
     }
-    return { label: this.labels[best], confidence };
+    return { label: this.labels[best], confidence, runnerUp };
   }
 
   /**

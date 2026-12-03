@@ -118,3 +118,22 @@ test("WordProcessor supports undo", () => {
 
   assert.equal(wp.undo(), false);
 });
+
+test("SpellCorrector.suggest and WordProcessor.completeBuffer provide fast autocomplete", () => {
+  const corrector = new SpellCorrector(SAMPLE_WORDS);
+  const wp = new WordProcessor(corrector, { pauseMs: 200, smartCase: true });
+
+  wp.addGesture("H", "letter");
+  wp.addGesture("E", "letter");
+  assert.deepEqual(wp.suggestions, ["hello", "help"]);
+
+  assert.equal(wp.completeBuffer("hello"), true);
+  assert.equal(wp.buffer, "");
+  assert.equal(wp.transcript, "Hello");
+  assert.equal(wp.lastCommitted, "hello");
+
+  // Supports undo back to raw buffer
+  assert.equal(wp.undo(), true);
+  assert.equal(wp.buffer, "HE");
+  assert.equal(wp.transcript, "");
+});

@@ -15,9 +15,40 @@ const ALPHABET = "abcdefghijklmnopqrstuvwxyz";
 export class SpellCorrector {
   constructor(words) {
     this.rank = new Map();
+    this.words = [];
+    this.prefixIndex = new Map();
     words.forEach((word, index) => {
-      if (!this.rank.has(word)) this.rank.set(word, index);
+      if (!this.rank.has(word)) {
+        this.rank.set(word, index);
+        this.words.push(word);
+        if (word.length >= 2) {
+          const p2 = word.slice(0, 2);
+          let bucket = this.prefixIndex.get(p2);
+          if (!bucket) {
+            bucket = [];
+            this.prefixIndex.set(p2, bucket);
+          }
+          bucket.push(word);
+        }
+      }
     });
+  }
+
+  /** Suggest top frequency-ranked completions for a partial prefix. */
+  suggest(prefix, limit = 4) {
+    if (!prefix || prefix.length < 2 || /\d/.test(prefix)) return [];
+    const lower = prefix.toLowerCase();
+    const bucket = this.prefixIndex.get(lower.slice(0, 2));
+    if (!bucket) return [];
+
+    const out = [];
+    for (const w of bucket) {
+      if (w.startsWith(lower)) {
+        out.push(w);
+        if (out.length >= limit) break;
+      }
+    }
+    return out;
   }
 
   static async load(url) {
@@ -129,6 +160,10 @@ export class WordProcessor {
     return this.buffer ? `${this.transcript}${this.buffer}` : this.transcript;
   }
 
+  get suggestions() {
+    return this.corrector ? this.corrector.suggest(this.buffer) : [];
+  }
+
   setPreview(text) {
     this.preview = text || "";
   }
@@ -178,6 +213,20 @@ export class WordProcessor {
     if (!this.buffer) return;
     this.#snapshot();
     this.#flushInternal();
+  }
+
+  /** Replace the live fingerspelling buffer with a chosen autocomplete word. */
+  completeBuffer(word) {
+    if (!word) return false;
+    this.#snapshot();
+    const clean = word.trim();
+    this.lastCorrection = "";
+    this.#append(clean);
+    this.lastCommitted = clean;
+    this.buffer = "";
+    this.idleSince = null;
+    this.preview = "";
+    return true;
   }
 
   #flushInternal() {

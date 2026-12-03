@@ -207,3 +207,23 @@ test("smoothing holds a steady reading across frames", () => {
   assert.ok(last.label);
   assert.ok(last.confidence > 0);
 });
+
+test("in mixed mode, phrases are not hijacked by a lookalike A-Z MLP prediction", () => {
+  const classifier = {
+    predict: () => ({ label: "B", confidence: 0.96, runnerUp: { label: "U", confidence: 0.02 } }),
+    setMode() {},
+    reset() {},
+  };
+  const r = make({ classifier });
+  r.setMode("all");
+  // OPEN is a Left-hand fixture matching phrase HELLO — MLP guessing "B" must NOT hijack it in MODE_ALL
+  const allResult = r.recognizeFrame(norm(OPEN), "Left", W, H);
+  assert.equal(allResult.label, "HELLO");
+  assert.equal(allResult.source, "rules");
+
+  // Switching to Letters mode gives the A-Z MLP precedence again
+  r.setMode("letters");
+  const lettersResult = r.recognizeFrame(norm(OPEN), "Left", W, H);
+  assert.equal(lettersResult.label, "B");
+  assert.equal(lettersResult.source, "model");
+});

@@ -16,8 +16,9 @@
  * live video — so the model stays switchable rather than assumed correct.
  */
 
-import { landmarksToFeatures } from "./features.js?v=13";
-import { classifyByRules } from "./rules.js?v=13";
+import { landmarksToFeatures } from "./features.js?v=14";
+import { MotionTracker } from "./motion.js?v=14";
+import { classifyByRules } from "./rules.js?v=14";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;
@@ -42,9 +43,10 @@ export class Recognizer {
    * @param {import("./classifier.js").GestureClassifier} options.classifier
    * @param {import("./calibration.js").Calibration} options.calibration
    */
-  constructor({ classifier, calibration }) {
+  constructor({ classifier, calibration, motion = new MotionTracker() }) {
     this.classifier = classifier;
     this.calibration = calibration;
+    this.motion = motion;
     this.useModel = true;
     this.mode = "all";
     this.history = [];
@@ -59,6 +61,7 @@ export class Recognizer {
   reset() {
     this.history.length = 0;
     this.classifier?.reset();
+    this.motion?.reset();
   }
 
   #allowed(label) {
@@ -76,10 +79,27 @@ export class Recognizer {
    * @returns {{label: string|null, confidence: number, category: string,
    *            source: "you"|"rules"|"model"|null}}
    */
-  recognize(landmarks, handedness, width, height) {
+  recognize(landmarks, handedness, width, height, now = Date.now()) {
     if (!landmarks) {
       this.reset();
-      return { label: null, confidence: 0, category: "none", source: null };
+      return { label: null, confidence: 0, category: "none", source: null, runnerUp: null };
+    }
+
+    if (this.motion) {
+      const pixels = landmarks.map((p) => ({ x: p.x * width, y: p.y * height }));
+      const dynamic = this.motion.update(pixels, handedness, now);
+      if (dynamic && this.#allowed(dynamic.label)) {
+        // Motion gestures fire cleanly after a brief trajectory (e.g. I -> J), so
+        // return directly without letting preceding static frames outvote them.
+        this.history.length = 0;
+        return {
+          label: dynamic.label,
+          confidence: dynamic.confidence,
+          category: categoryFor(dynamic.label),
+          source: "motion",
+          runnerUp: null,
+        };
+      }
     }
 
     const frame = this.#single(landmarks, handedness, width, height);
@@ -109,18 +129,20 @@ export class Recognizer {
     const agreeing = this.history.filter((e) => e.label === winner);
     const confidence =
       agreeing.reduce((sum, e) => sum + e.confidence, 0) / agreeing.length;
+    const latest = agreeing[agreeing.length - 1];
 
     return {
       label: winner,
       confidence,
       category: categoryFor(winner),
-      source: agreeing[agreeing.length - 1].source,
+      source: latest.source,
+      runnerUp: latest.runnerUp || null,
     };
   }
 
   /** One frame, no smoothing. Exposed for testing. */
   #single(landmarks, handedness, width, height) {
-    const none = { label: null, confidence: 0, category: "none", source: null };
+    const none = { label: null, confidence: 0, category: "none", source: null, runnerUp: null };
 
     if (this.calibration?.isActive) {
       const features = landmarksToFeatures(landmarks, handedness, width, height);
@@ -131,8 +153,25 @@ export class Recognizer {
           confidence: personal.confidence,
           category: categoryFor(personal.label),
           source: "you",
+          runnerUp: null,
         };
       }
+    }
+
+    const pixels = landmarks.map((p) => ({ x: p.x * width, y: p.y * height }));
+    const rule = classifyByRules(pixels, handedness, this.mode);
+
+    // Outside Letters mode, curated phrase gestures (HELLO, YES, NO, OK, LOVE,
+    // WATER, HELP, etc.) must outrank the A-Z-only MLP so an open palm or OK ring
+    // isn't hijacked into B or F.
+    if (this.mode !== "letters" && rule?.category === "phrase" && this.#allowed(rule.label)) {
+      return {
+        label: rule.label,
+        confidence: RULE_CONFIDENCE,
+        category: rule.category,
+        source: "rules",
+        runnerUp: null,
+      };
     }
 
     if (this.useModel && this.classifier) {
@@ -143,20 +182,18 @@ export class Recognizer {
           confidence: guess.confidence,
           category: categoryFor(guess.label),
           source: "model",
+          runnerUp: guess.runnerUp || null,
         };
       }
     }
 
-    // The rules work in pixel space; everything else stays normalized. They
-    // also cover digits and phrases, which are outside the model's vocabulary.
-    const pixels = landmarks.map((p) => ({ x: p.x * width, y: p.y * height }));
-    const rule = classifyByRules(pixels, handedness, this.mode);
     if (rule && this.#allowed(rule.label)) {
       return {
         label: rule.label,
         confidence: RULE_CONFIDENCE,
         category: rule.category,
         source: "rules",
+        runnerUp: null,
       };
     }
 
