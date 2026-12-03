@@ -2,29 +2,31 @@
  * Signal — Service Worker for offline capability & PWA caching
  */
 
-const CACHE_NAME = "signal-pwa-v1";
+const CACHE_NAME = "signal-pwa-v2";
+const ASSET_VERSION = "13";
+const MODEL_VERSION = "2";
 
 const PRECACHE_URLS = [
   "./",
   "./index.html",
   "./presenter.html",
   "./404.html",
-  "./styles.css?v=13",
+  `./styles.css?v=${ASSET_VERSION}`,
   "./manifest.webmanifest",
-  "./public/model/words.json",
-  "./public/model/gesture_mlp.json",
-  "./src/audio.js",
-  "./src/calibration.js",
-  "./src/classifier.js",
-  "./src/features.js",
-  "./src/geometry.js",
-  "./src/guide.js",
-  "./src/handshape.js",
-  "./src/main.js?v=13",
-  "./src/recognizer.js",
-  "./src/rules.js",
-  "./src/speech.js",
-  "./src/words.js",
+  `./public/model/words.json?v=${MODEL_VERSION}`,
+  `./public/model/gesture_mlp.json?v=${MODEL_VERSION}`,
+  `./src/audio.js?v=${ASSET_VERSION}`,
+  `./src/calibration.js?v=${ASSET_VERSION}`,
+  `./src/classifier.js?v=${ASSET_VERSION}`,
+  `./src/features.js?v=${ASSET_VERSION}`,
+  `./src/geometry.js?v=${ASSET_VERSION}`,
+  `./src/guide.js?v=${ASSET_VERSION}`,
+  `./src/handshape.js?v=${ASSET_VERSION}`,
+  `./src/main.js?v=${ASSET_VERSION}`,
+  `./src/recognizer.js?v=${ASSET_VERSION}`,
+  `./src/rules.js?v=${ASSET_VERSION}`,
+  `./src/speech.js?v=${ASSET_VERSION}`,
+  `./src/words.js?v=${ASSET_VERSION}`,
 ];
 
 self.addEventListener("install", (event) => {
@@ -65,27 +67,30 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(request).then((cachedResponse) => {
-        if (cachedResponse) {
-          // Revalidate in background for HTML/JS
-          fetch(request)
-            .then((networkResponse) => {
-              if (networkResponse && networkResponse.ok) {
-                caches.open(CACHE_NAME).then((cache) => cache.put(request, networkResponse));
-              }
-            })
-            .catch(() => {});
-          return cachedResponse;
-        }
-
-        return fetch(request).then((networkResponse) => {
-          if (networkResponse && networkResponse.ok) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+      caches
+        .match(request)
+        .then((cached) => cached || caches.match(request, { ignoreSearch: true }))
+        .then((cachedResponse) => {
+          if (cachedResponse) {
+            // Revalidate in background for HTML/JS
+            fetch(request)
+              .then((networkResponse) => {
+                if (networkResponse && networkResponse.ok) {
+                  caches.open(CACHE_NAME).then((cache) => cache.put(request, networkResponse));
+                }
+              })
+              .catch(() => {});
+            return cachedResponse;
           }
-          return networkResponse;
-        });
-      }),
+
+          return fetch(request).then((networkResponse) => {
+            if (networkResponse && networkResponse.ok) {
+              const clone = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+            }
+            return networkResponse;
+          });
+        }),
     );
     return;
   }

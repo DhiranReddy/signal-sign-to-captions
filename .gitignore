@@ -21,3 +21,5 @@ data/gesture_landmarks.jsonl
 *.joblib
 web/vendor/*
 !web/vendor/manifest.json
+.vercel
+transcripts/
