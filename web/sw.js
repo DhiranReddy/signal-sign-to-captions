@@ -2,7 +2,7 @@
  * Signal — Service Worker for offline capability & PWA caching
  */
 
-const CACHE_NAME = "signal-pwa-v2";
+const CACHE_NAME = "signal-pwa-v3";
 const ASSET_VERSION = "13";
 const MODEL_VERSION = "2";
 
@@ -16,6 +16,7 @@ const PRECACHE_URLS = [
   `./public/model/words.json?v=${MODEL_VERSION}`,
   `./public/model/gesture_mlp.json?v=${MODEL_VERSION}`,
   `./src/audio.js?v=${ASSET_VERSION}`,
+  `./src/boot-check.js?v=${ASSET_VERSION}`,
   `./src/calibration.js?v=${ASSET_VERSION}`,
   `./src/classifier.js?v=${ASSET_VERSION}`,
   `./src/features.js?v=${ASSET_VERSION}`,
@@ -23,6 +24,7 @@ const PRECACHE_URLS = [
   `./src/guide.js?v=${ASSET_VERSION}`,
   `./src/handshape.js?v=${ASSET_VERSION}`,
   `./src/main.js?v=${ASSET_VERSION}`,
+  `./src/presenter.js?v=${ASSET_VERSION}`,
   `./src/recognizer.js?v=${ASSET_VERSION}`,
   `./src/rules.js?v=${ASSET_VERSION}`,
   `./src/speech.js?v=${ASSET_VERSION}`,
