@@ -1,0 +1,81 @@
+"""Tests for Python dynamic MotionTracker and EnsembleGestureRecognizer."""
+
+from __future__ import annotations
+
+from src.gesture_classifier import MODE_ALL, MODE_SPELL
+from src.gesture_ensemble import EnsembleGestureRecognizer
+from src.motion_tracker import MotionTracker
+from tests.conftest import OPEN_PALM
+
+
+def _pinky_up_pose() -> list[tuple[float, float, float]]:
+    hand = list(OPEN_PALM)
+    # Curl thumb, index, middle, ring; keep pinky extended
+    for tip, pip in ((4, 2), (8, 6), (12, 10), (16, 14)):
+        px, py, pz = hand[pip]
+        hand[tip] = (px, py + 26.0, pz)
+    return hand
+
+
+def _index_up_pose() -> list[tuple[float, float, float]]:
+    hand = list(OPEN_PALM)
+    for tip, pip in ((4, 2), (12, 10), (16, 14), (20, 18)):
+        px, py, pz = hand[pip]
+        hand[tip] = (px, py + 26.0, pz)
+    return hand
+
+
+def test_motion_tracker_j_z_wave():
+    tracker = MotionTracker()
+    base_i = _pinky_up_pose()
+
+    # Stationary pinky-up should not trigger J
+    for i in range(8):
+        assert tracker.update(base_i, "Left", now=1.0 + i * 0.04) is None
+
+    # Tracing a J path triggers J
+    j_offsets = [(0, 0), (0, 22), (0, 44), (-10, 58), (-28, 62), (-42, 50), (-50, 34)]
+    hit_j = None
+    for i, (dx, dy) in enumerate(j_offsets):
+        frame = [(x + dx, y + dy, z) for x, y, z in base_i]
+        res = tracker.update(frame, "Left", now=2.0 + i * 0.05)
+        if res:
+            hit_j = res
+    assert hit_j is not None and hit_j[0] == "J"
+
+    # Tracing a Z path triggers Z
+    base_1 = _index_up_pose()
+    z_offsets = [(0, 0), (35, 0), (70, 2), (35, 25), (0, 48), (35, 50), (72, 52)]
+    hit_z = None
+    for i, (dx, dy) in enumerate(z_offsets):
+        frame = [(x + dx, y + dy, z) for x, y, z in base_1]
+        res = tracker.update(frame, "Left", now=4.0 + i * 0.05)
+        if res:
+            hit_z = res
+    assert hit_z is not None and hit_z[0] == "Z"
+
+    # Waving open palm triggers HELLO
+    wave_dx = [0, 35, 70, 30, -10, 25, 65]
+    hit_wave = None
+    for i, dx in enumerate(wave_dx):
+        frame = [(x + dx, y, z) for x, y, z in OPEN_PALM]
+        res = tracker.update(frame, "Left", now=6.0 + i * 0.05)
+        if res:
+            hit_wave = res
+    assert hit_wave is not None and hit_wave[0] == "HELLO"
+
+
+def test_ensemble_phrase_precedence_in_mode_all():
+    ensemble = EnsembleGestureRecognizer()
+    # Stub ML to simulate an aggressive A-Z prediction "B" on an open-palm HELLO
+    ensemble._ml.predict = lambda lm, h: ("B", 0.85)  # type: ignore[method-assign]
+
+    gid, cat, _ = ensemble.recognize(OPEN_PALM, "Left", None, mode=MODE_ALL, now=1.0)
+    assert gid == "HELLO"
+    assert cat == "phrase"
+
+    # In MODE_SPELL, the A-Z MLP letter should win
+    ensemble._history.clear()
+    gid_spell, cat_spell, _ = ensemble.recognize(OPEN_PALM, "Left", None, mode=MODE_SPELL, now=1.1)
+    assert gid_spell == "B"
+    assert cat_spell == "letter"

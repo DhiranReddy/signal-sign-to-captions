@@ -103,7 +103,7 @@ const dom = Object.fromEntries(
     "voice-test-btn", "pitch-range", "pitch-out",
     "voice-hint",
     "space-btn", "undo-btn", "back-btn", "copy-btn", "clear-btn", "present-btn",
-    "camera-field", "camera-select", "skeleton-toggle", "mirror-toggle",
+    "camera-field", "camera-select", "camera-toggle-btn", "skeleton-toggle", "mirror-toggle",
     "status-model", "status-labels", "status-camera",
     "guide-btn", "guide-dialog", "guide-close", "guide-search", "guide-groups",
     "calib-select", "calib-record", "calib-forget", "calib-status", "calib-meter",
@@ -503,6 +503,10 @@ async function startCamera() {
     dom.hud.hidden = false;
     dom.readout.hidden = false;
     setStatus(dom.statusCamera, "live", "ok");
+    if (dom.cameraToggleBtn) {
+      dom.cameraToggleBtn.hidden = false;
+      dom.cameraToggleBtn.textContent = "Pause camera";
+    }
     listCameras();
     refreshCalibrationUI();
 
@@ -519,6 +523,27 @@ async function startCamera() {
         : `Could not start the camera: ${error.message}`;
     setStatus(dom.statusCamera, "unavailable", "bad");
   }
+}
+
+function stopCamera() {
+  state.running = false;
+  if (state.recording) stopRecording();
+  state.stream?.getTracks().forEach((t) => t.stop());
+  state.stream = null;
+  dom.video.srcObject = null;
+  dom.overlay.getContext("2d")?.clearRect(0, 0, dom.overlay.width, dom.overlay.height);
+
+  dom.viewport.classList.remove("live");
+  dom.hud.hidden = true;
+  dom.readout.hidden = true;
+  dom.hold.hidden = true;
+  if (dom.framingPill) dom.framingPill.hidden = true;
+  dom.startBtn.disabled = false;
+  dom.startBtn.textContent = "Resume camera";
+  setStatus(dom.statusCamera, "paused");
+  if (dom.cameraToggleBtn) dom.cameraToggleBtn.textContent = "Resume camera";
+  state.recognizer?.reset();
+  refreshCalibrationUI();
 }
 
 /* ------------------------------------------------------------ draw/loop */
@@ -683,7 +708,7 @@ function step(landmarks, handedness, now) {
     dom.readoutMeter.style.width = "0%";
     if (dom.readoutMeta) dom.readoutMeta.hidden = true;
     dom.hold.hidden = true;
-    render();
+    render(now);
     return;
   }
 
@@ -721,7 +746,7 @@ function step(landmarks, handedness, now) {
       sfx.playLock();
       commitFeedback(words.lastCommitted);
     }
-    render();
+    render(now);
     return;
   }
 
@@ -899,7 +924,7 @@ function stopRecording() {
 
 /* --------------------------------------------------------------- render */
 
-function render() {
+function render(now = performance.now()) {
   const words = state.words;
   if (!words) return;
 
@@ -925,7 +950,14 @@ function render() {
     }
   }
 
-  dom.captionSub.textContent = words.preview ? `Holding “${words.preview}”` : "\u00a0";
+  let subText = "\u00a0";
+  if (words.preview) {
+    subText = `Holding “${words.preview}”`;
+  } else if (words.buffer && words.idleSince !== null) {
+    const remSec = Math.max(0, (words.pauseMs - (now - words.idleSince)) / 1000);
+    subText = `Committing “${words.buffer}” in ${remSec.toFixed(1)}s…`;
+  }
+  dom.captionSub.textContent = subText;
   dom.correction.textContent = words.lastCorrection
     ? `corrected → ${words.lastCorrection}`
     : "";
@@ -1272,6 +1304,14 @@ function wire() {
     settings.cameraId = e.target.value;
     saveSettings();
     startCamera();
+  });
+  dom.cameraToggleBtn?.addEventListener("click", () => {
+    if (state.running) {
+      stopCamera();
+      toast("Camera paused");
+    } else {
+      startCamera();
+    }
   });
 
   dom.modelToggle.addEventListener("change", (e) => {

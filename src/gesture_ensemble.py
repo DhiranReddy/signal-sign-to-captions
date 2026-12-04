@@ -16,6 +16,7 @@ from src.gesture_classifier import (
     is_single_char,
 )
 from src.ml_gesture_model import MLGestureClassifier
+from src.motion_tracker import MotionTracker
 
 
 class EnsembleGestureRecognizer:
@@ -33,6 +34,7 @@ class EnsembleGestureRecognizer:
         dataset_path: Path | None = None,
     ) -> None:
         self._ml = MLGestureClassifier(model_path=model_path, dataset_path=dataset_path)
+        self._motion = MotionTracker()
         self._history: list[tuple[str, float, str]] = []
 
     def close(self) -> None:
@@ -44,28 +46,48 @@ class EnsembleGestureRecognizer:
         handedness: str,
         frame_bgr: np.ndarray | None,
         mode: str = MODE_ALL,
+        now: float | None = None,
     ) -> tuple[str | None, str, float]:
         """
         Returns (gesture_id, category, confidence).
         category: phrase | letter | number | none
         """
+        if not landmarks:
+            self._history.clear()
+            self._motion.reset()
+            return None, "none", 0.0
+
+        dynamic = self._motion.update(landmarks, handedness, now=now)
+        if dynamic is not None:
+            dyn_id, dyn_conf = dynamic
+            dyn_cat = _category_for(dyn_id)
+            if (
+                mode == MODE_ALL
+                or (mode == MODE_SPELL and dyn_cat in ("letter", "number"))
+                or (mode == MODE_WORDS and dyn_cat == "phrase")
+            ):
+                self._history.clear()
+                return dyn_id, dyn_cat, dyn_conf
+
         candidates: list[tuple[str, float, str]] = []
 
-        if landmarks:
-            rule_id, rule_cat = classify_gesture(landmarks, handedness, mode=mode)
-            if rule_id:
-                candidates.append((rule_id, 0.62, rule_cat))
+        rule_id, rule_cat = classify_gesture(landmarks, handedness, mode=mode)
+        if rule_id:
+            # Phrases outrank the A-Z-only MLP outside Spelling mode so open palms
+            # or OK rings aren't hijacked into B or F.
+            rule_conf = 0.90 if (rule_cat == "phrase" and mode != MODE_SPELL) else 0.62
+            candidates.append((rule_id, rule_conf, rule_cat))
 
-            ml_id, ml_conf = self._ml.predict(landmarks, handedness)
-            if ml_id:
-                ml_cat = _category_for(ml_id)
-                candidates.append((ml_id, ml_conf, ml_cat))
+        ml_id, ml_conf = self._ml.predict(landmarks, handedness)
+        if ml_id:
+            ml_cat = _category_for(ml_id)
+            candidates.append((ml_id, ml_conf, ml_cat))
 
         if not candidates:
             self._history.clear()
             return None, "none", 0.0
 
-        # Mode-based boost
+        # Mode-based filtering/boost
         for i, (gid, conf, cat) in enumerate(candidates):
             if mode == MODE_SPELL and cat in ("letter", "number"):
                 candidates[i] = (gid, conf + 0.08, cat)
