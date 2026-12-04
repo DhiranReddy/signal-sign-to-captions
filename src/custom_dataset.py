@@ -57,40 +57,43 @@ def load_dataset(
     dataset_path: Path | None = None,
     *,
     min_samples_per_label: int = 20,
+    extra_datasets: list[Path] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, int], Path]:
-    """Load dataset from JSONL and return feature matrix, labels, and counts."""
+    """Load dataset from JSONL (plus optional extra JSONL files) and return feature matrix, labels, and counts."""
     path = dataset_path or DATASET_PATH
     if not path.exists():
         raise DatasetError(
             f"Dataset not found at {path}. Use capture_gesture_dataset.py to collect samples."
         )
 
+    all_paths = [path] + [p for p in (extra_datasets or []) if p.exists()]
     X: list[np.ndarray] = []
     y: list[str] = []
     counts: Counter[str] = Counter()
 
-    with path.open("r", encoding="utf-8") as handle:
-        for line_number, raw_line in enumerate(handle, start=1):
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise DatasetError(f"Invalid JSON at line {line_number}: {exc}") from exc
+    for current_path in all_paths:
+        with current_path.open("r", encoding="utf-8") as handle:
+            for line_number, raw_line in enumerate(handle, start=1):
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise DatasetError(f"Invalid JSON in {current_path} at line {line_number}: {exc}") from exc
 
-            label_raw = str(record.get("label", "")).strip()
-            if not label_raw:
-                raise DatasetError(f"Missing label at line {line_number}.")
-            label = canonical_label(label_raw)
+                label_raw = str(record.get("label", "")).strip()
+                if not label_raw:
+                    raise DatasetError(f"Missing label in {current_path} at line {line_number}.")
+                label = canonical_label(label_raw)
 
-            handedness = str(record.get("handedness", "Right")).strip() or "Right"
-            handedness = handedness if handedness in {"Left", "Right"} else "Right"
-            landmarks = _parse_landmarks(record.get("landmarks"))
+                handedness = str(record.get("handedness", "Right")).strip() or "Right"
+                handedness = handedness if handedness in {"Left", "Right"} else "Right"
+                landmarks = _parse_landmarks(record.get("landmarks"))
 
-            X.append(landmarks_to_features(landmarks, handedness))
-            y.append(label)
-            counts[label] += 1
+                X.append(landmarks_to_features(landmarks, handedness))
+                y.append(label)
+                counts[label] += 1
 
     if not X:
         raise DatasetError(f"Dataset at {path} has no samples.")

@@ -154,3 +154,19 @@ test("Words mode never returns a single character", () => {
     if (result) assert.ok(result.label.length > 1, `got ${result.label}`);
   }
 });
+
+test("thumb-based phrases stay accurate when hand is tilted 35 degrees", () => {
+  const rad = (35 * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const rotate = (hand) =>
+    hand.map(([x, y]) => [
+      480 + (x - 480) * cos - (y - 460) * sin,
+      460 + (x - 480) * sin + (y - 460) * cos,
+    ]);
+
+  assert.equal(classifyPhrase(pts(rotate(CASES.YES)), HAND), "YES");
+  assert.equal(classifyPhrase(pts(rotate(CASES.NO)), HAND), "NO");
+  assert.equal(classifyPhrase(pts(rotate(CASES.LOVE)), HAND), "LOVE");
+  assert.equal(classifyPhrase(pts(rotate(CASES.WATER)), HAND), "WATER");
+});

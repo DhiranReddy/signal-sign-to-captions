@@ -29,6 +29,7 @@ from src.constants import (
     HOLD_FRAMES,
 )
 from src.custom_dataset import append_sample, canonical_label
+from src.finger_geometry import palm_size
 from src.gesture_classifier import MODE_ALL, MODE_SPELL, MODE_WORDS
 from src.gesture_ensemble import EnsembleGestureRecognizer, result_to_text
 from src.hand_tracker import HandTracker
@@ -65,7 +66,7 @@ def main() -> int:
     profile_model_path = model_path_for_profile(args.profile)
     profile_dataset_path = dataset_path_for_profile(args.profile)
 
-    tracker = HandTracker(max_hands=1)
+    tracker = HandTracker(max_hands=2)
     recognizer = EnsembleGestureRecognizer(model_path=profile_model_path, dataset_path=profile_dataset_path)
     words = WordProcessor(smart_case=True)
 
@@ -113,8 +114,13 @@ def main() -> int:
 
             detected_id: str | None = None
             category = "none"
-            landmarks = hands[0]["landmarks"] if hands else None
-            handedness = hands[0]["label"] if hands else "Right"
+            primary_hand = (
+                max(hands, key=lambda h: palm_size(h["landmarks"]))
+                if hands
+                else None
+            )
+            landmarks = primary_hand["landmarks"] if primary_hand else None
+            handedness = primary_hand["label"] if primary_hand else "Right"
 
             detected_id, category, ml_confidence = recognizer.recognize(
                 landmarks,

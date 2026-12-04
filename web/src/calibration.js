@@ -14,7 +14,7 @@
  * exactly as the Python pipeline does with its pixel-space tuples.
  */
 
-import { landmarksToFeatures } from "./features.js?v=14";
+import { landmarksToFeatures } from "./features.js?v=15";
 
 const STORAGE_KEY = "signal.calibration.v2";
 const LEGACY_KEYS = ["signal.calibration.v1"];
@@ -37,6 +37,8 @@ export class Calibration {
     this.samples = new Map();
     /** @type {Map<string, Float32Array[]>} derived, never persisted */
     this.features = new Map();
+    /** @type {{labels: string[], mean: Float64Array, scale: Float64Array, W: Float64Array[], b: Float64Array, accuracy: number}|null} */
+    this.neuralHead = null;
     this.#load();
   }
 
@@ -53,6 +55,7 @@ export class Calibration {
         if (valid.length) this.samples.set(label, valid);
       }
       for (const label of this.samples.keys()) this.#rebuild(label);
+      this.#fitNeuralHead();
     } catch {
       /* Corrupt or blocked storage — start empty rather than break the app. */
     }
@@ -97,7 +100,164 @@ export class Calibration {
     });
     this.samples.set(label, rows);
     this.#rebuild(label);
+    this.#fitNeuralHead();
     return this.#save();
+  }
+
+  get mode() {
+    if (!this.isActive) return "empty";
+    return this.neuralHead ? "softmax-nn" : "knn";
+  }
+
+  get neuralAccuracy() {
+    return this.neuralHead ? this.neuralHead.accuracy : null;
+  }
+
+  /**
+   * Fit a lightweight L2-regularized Softmax Neural Head over standardized
+   * personal samples whenever >= 2 labels are active. Takes ~5-15ms in JS.
+   */
+  #fitNeuralHead() {
+    const labels = this.trainedLabels;
+    if (labels.length < 2) {
+      this.neuralHead = null;
+      return;
+    }
+
+    const X = [];
+    const y = [];
+    for (let c = 0; c < labels.length; c += 1) {
+      for (const feat of this.features.get(labels[c]) || []) {
+        X.push(feat);
+        y.push(c);
+      }
+    }
+    const N = X.length;
+    const D = X[0].length;
+    const C = labels.length;
+    if (N < MIN_SAMPLES * 2) {
+      this.neuralHead = null;
+      return;
+    }
+
+    const mean = new Float64Array(D);
+    for (let n = 0; n < N; n += 1) {
+      const row = X[n];
+      for (let d = 0; d < D; d += 1) mean[d] += row[d];
+    }
+    for (let d = 0; d < D; d += 1) mean[d] /= N;
+
+    const scale = new Float64Array(D);
+    for (let n = 0; n < N; n += 1) {
+      const row = X[n];
+      for (let d = 0; d < D; d += 1) {
+        const diff = row[d] - mean[d];
+        scale[d] += diff * diff;
+      }
+    }
+    for (let d = 0; d < D; d += 1) {
+      const std = Math.sqrt(scale[d] / N);
+      scale[d] = std > 1e-4 ? std : 1.0;
+    }
+
+    const Xs = X.map((row) => {
+      const z = new Float64Array(D);
+      for (let d = 0; d < D; d += 1) z[d] = (row[d] - mean[d]) / scale[d];
+      return z;
+    });
+
+    const W = Array.from({ length: C }, () => new Float64Array(D));
+    const b = new Float64Array(C);
+    const logits = new Float64Array(C);
+    const probs = new Float64Array(C);
+
+    const epochs = 70;
+    const lr = 0.16;
+    const reg = 0.004;
+
+    for (let epoch = 0; epoch < epochs; epoch += 1) {
+      const gW = Array.from({ length: C }, () => new Float64Array(D));
+      const gb = new Float64Array(C);
+
+      for (let n = 0; n < N; n += 1) {
+        const xn = Xs[n];
+        let maxL = -Infinity;
+        for (let c = 0; c < C; c += 1) {
+          let s = b[c];
+          const wc = W[c];
+          for (let d = 0; d < D; d += 1) s += wc[d] * xn[d];
+          logits[c] = s;
+          if (s > maxL) maxL = s;
+        }
+        let sumExp = 0;
+        for (let c = 0; c < C; c += 1) {
+          probs[c] = Math.exp(logits[c] - maxL);
+          sumExp += probs[c];
+        }
+        for (let c = 0; c < C; c += 1) {
+          const err = probs[c] / sumExp - (c === y[n] ? 1 : 0);
+          gb[c] += err;
+          const gwc = gW[c];
+          for (let d = 0; d < D; d += 1) gwc[d] += err * xn[d];
+        }
+      }
+
+      const stepLr = lr / (1 + epoch * 0.02);
+      for (let c = 0; c < C; c += 1) {
+        b[c] -= stepLr * (gb[c] / N);
+        const wc = W[c];
+        const gwc = gW[c];
+        for (let d = 0; d < D; d += 1) {
+          wc[d] -= stepLr * (gwc[d] / N + reg * wc[d]);
+        }
+      }
+    }
+
+    let correct = 0;
+    for (let n = 0; n < N; n += 1) {
+      const xn = Xs[n];
+      let bestC = 0;
+      let bestL = -Infinity;
+      for (let c = 0; c < C; c += 1) {
+        let s = b[c];
+        const wc = W[c];
+        for (let d = 0; d < D; d += 1) s += wc[d] * xn[d];
+        if (s > bestL) {
+          bestL = s;
+          bestC = c;
+        }
+      }
+      if (bestC === y[n]) correct += 1;
+    }
+
+    this.neuralHead = { labels, mean, scale, W, b, accuracy: correct / N };
+  }
+
+  #predictSoftmax(features) {
+    const head = this.neuralHead;
+    if (!head) return null;
+    const { labels, mean, scale, W, b } = head;
+    const C = labels.length;
+    const D = features.length;
+    const logits = new Float64Array(C);
+    let maxL = -Infinity;
+    for (let c = 0; c < C; c += 1) {
+      let s = b[c];
+      const wc = W[c];
+      for (let d = 0; d < D; d += 1) {
+        s += wc[d] * ((features[d] - mean[d]) / scale[d]);
+      }
+      logits[c] = s;
+      if (s > maxL) maxL = s;
+    }
+    let sumExp = 0;
+    let bestC = 0;
+    for (let c = 0; c < C; c += 1) {
+      logits[c] = Math.exp(logits[c] - maxL);
+      sumExp += logits[c];
+      if (logits[c] > logits[bestC]) bestC = c;
+    }
+    return { label: labels[bestC], confidence: logits[bestC] / sumExp };
   }
 
   countFor(label) {
@@ -133,6 +293,7 @@ export class Calibration {
       this.samples.clear();
       this.features.clear();
     }
+    this.#fitNeuralHead();
     this.#save();
   }
 
@@ -176,7 +337,15 @@ export class Calibration {
 
     if (!near.length) return null;
 
-    // Distance-weighted vote: closer samples count for more.
+    // Distance-gated Softmax Neural Head when >= 2 classes are trained
+    if (this.neuralHead) {
+      const nn = this.#predictSoftmax(features);
+      if (nn && nn.confidence >= 0.55) {
+        return { label: nn.label, confidence: nn.confidence, distance: near[0].d, method: "softmax-nn" };
+      }
+    }
+
+    // Distance-weighted vote fallback (single class or low neural margin)
     const votes = new Map();
     let totalWeight = 0;
     for (const { label, d } of near) {
@@ -236,6 +405,7 @@ export class Calibration {
       }
     }
     for (const label of this.samples.keys()) this.#rebuild(label);
+    this.#fitNeuralHead();
     this.#save();
     return added;
   }

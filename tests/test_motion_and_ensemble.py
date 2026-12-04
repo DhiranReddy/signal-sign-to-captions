@@ -5,6 +5,7 @@ from __future__ import annotations
 from src.gesture_classifier import MODE_ALL, MODE_SPELL
 from src.gesture_ensemble import EnsembleGestureRecognizer
 from src.motion_tracker import MotionTracker
+from src.sequence_model import SequenceGestureClassifier
 from tests.conftest import OPEN_PALM
 
 
@@ -79,3 +80,31 @@ def test_ensemble_phrase_precedence_in_mode_all():
     gid_spell, cat_spell, _ = ensemble.recognize(OPEN_PALM, "Left", None, mode=MODE_SPELL, now=1.1)
     assert gid_spell == "B"
     assert cat_spell == "letter"
+
+
+def test_python_sequence_neural_network():
+    seq = SequenceGestureClassifier()
+    assert seq.ready
+    base_i = _pinky_up_pose()
+
+    for i in range(8):
+        assert seq.update(base_i, "Left", now=1.0 + i * 0.05) is None
+
+    j_offsets = [(0, 0), (0, 22), (0, 44), (-10, 58), (-28, 62), (-42, 50), (-50, 34)]
+    hit_j = None
+    for i, (dx, dy) in enumerate(j_offsets):
+        frame = [(x + dx, y + dy, z) for x, y, z in base_i]
+        res = seq.update(frame, "Left", now=2.0 + i * 0.06)
+        if res:
+            hit_j = res
+    assert hit_j is not None and hit_j[0] == "J"
+
+    base_1 = _index_up_pose()
+    z_offsets = [(0, 0), (35, 0), (70, 2), (35, 25), (0, 48), (35, 50), (72, 52)]
+    hit_z = None
+    for i, (dx, dy) in enumerate(z_offsets):
+        frame = [(x + dx, y + dy, z) for x, y, z in base_1]
+        res = seq.update(frame, "Left", now=4.0 + i * 0.06)
+        if res:
+            hit_z = res
+    assert hit_z is not None and hit_z[0] == "Z"

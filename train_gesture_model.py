@@ -32,6 +32,13 @@ def parse_args() -> argparse.Namespace:
         help="Override dataset path (otherwise derived from --profile)",
     )
     parser.add_argument(
+        "--extra-dataset",
+        type=Path,
+        nargs="*",
+        default=[],
+        help="Additional JSONL landmark files (e.g. digits/phrases exported from Signal) to merge before training",
+    )
+    parser.add_argument(
         "--model-path",
         type=Path,
         default=None,
@@ -120,6 +127,7 @@ def main() -> None:
         path, metadata = train_and_save(
             model_path,
             dataset_path=dataset_path,
+            extra_datasets=args.extra_dataset,
             min_samples_per_label=args.min_samples_per_label,
             test_size=args.test_size,
             random_state=args.random_state,

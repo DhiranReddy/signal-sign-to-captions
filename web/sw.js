@@ -2,9 +2,8 @@
  * Signal — Service Worker for offline capability & PWA caching
  */
 
-const CACHE_NAME = "signal-pwa-v6";
-const ASSET_VERSION = "14";
-const MAIN_VERSION = "15";
+const CACHE_NAME = "signal-pwa-v7";
+const ASSET_VERSION = "15";
 const MODEL_VERSION = "2";
 
 const PRECACHE_URLS = [
@@ -16,6 +15,7 @@ const PRECACHE_URLS = [
   "./manifest.webmanifest",
   `./public/model/words.json?v=${MODEL_VERSION}`,
   `./public/model/gesture_mlp.json?v=${MODEL_VERSION}`,
+  `./public/model/sequence_mlp.json?v=${MODEL_VERSION}`,
   `./src/audio.js?v=${ASSET_VERSION}`,
   `./src/boot-check.js?v=${ASSET_VERSION}`,
   `./src/calibration.js?v=${ASSET_VERSION}`,
@@ -24,11 +24,12 @@ const PRECACHE_URLS = [
   `./src/geometry.js?v=${ASSET_VERSION}`,
   `./src/guide.js?v=${ASSET_VERSION}`,
   `./src/handshape.js?v=${ASSET_VERSION}`,
-  `./src/main.js?v=${MAIN_VERSION}`,
+  `./src/main.js?v=${ASSET_VERSION}`,
   `./src/motion.js?v=${ASSET_VERSION}`,
   `./src/presenter.js?v=${ASSET_VERSION}`,
   `./src/recognizer.js?v=${ASSET_VERSION}`,
   `./src/rules.js?v=${ASSET_VERSION}`,
+  `./src/sequence.js?v=${ASSET_VERSION}`,
   `./src/speech.js?v=${ASSET_VERSION}`,
   `./src/words.js?v=${ASSET_VERSION}`,
 ];

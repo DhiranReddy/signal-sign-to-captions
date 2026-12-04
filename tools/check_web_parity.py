@@ -165,6 +165,90 @@ def main() -> int:
         and max_prob_delta <= PROB_TOL
         and label_mismatches == 0
     )
+
+    seq_json = WEB / "public" / "model" / "sequence_mlp.json"
+    seq_py_path = ROOT / "models" / "sequence_mlp.json"
+    if seq_json.exists() and seq_py_path.exists():
+        from src.sequence_model import SequenceFrame, SequenceGestureClassifier, frames_to_sequence_features  # noqa: E402
+
+        py_seq = SequenceGestureClassifier(seq_py_path)
+        seq_cases = []
+        seq_py_out = []
+        for s_idx in range(40):
+            base_hand = to_pixel_space(cases[s_idx])
+            frames_py = []
+            frames_js = []
+            for k in range(8):
+                t_s = k * 0.08
+                dx = (s_idx % 3 - 1) * k * 8.0
+                dy = k * 6.0
+                frames_py.append(
+                    SequenceFrame(
+                        t=t_s,
+                        ix=base_hand[8][0] + dx,
+                        iy=base_hand[8][1] + dy,
+                        px=base_hand[20][0] + dx,
+                        py=base_hand[20][1] + dy,
+                        wx=base_hand[0][0] + dx,
+                        wy=base_hand[0][1] + dy,
+                        palm=100.0,
+                        states=["curled", "extended" if s_idx % 2 == 0 else "curled", "curled", "curled", "extended" if s_idx % 2 else "curled"],
+                    )
+                )
+                frames_js.append(
+                    {
+                        "t": t_s * 1000.0,
+                        "ix": frames_py[-1].ix,
+                        "iy": frames_py[-1].iy,
+                        "px": frames_py[-1].px,
+                        "py": frames_py[-1].py,
+                        "wx": frames_py[-1].wx,
+                        "wy": frames_py[-1].wy,
+                        "palm": 100.0,
+                        "states": frames_py[-1].states,
+                    }
+                )
+            seq_cases.append(frames_js)
+            lbl, conf = py_seq.predict_window(frames_py)
+            seq_py_out.append((frames_to_sequence_features(frames_py), lbl, conf))
+
+        seq_driver = """
+import { SequenceClassifier, framesToSequenceFeatures } from "%(sequence)s";
+import { readFileSync } from "node:fs";
+const clips = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const spec = JSON.parse(readFileSync(process.argv[3], "utf8"));
+const seq = new SequenceClassifier(spec);
+console.log(JSON.stringify(clips.map((frames) => {
+  const feats = Array.from(framesToSequenceFeatures(frames));
+  const pred = seq.predictFeatures(new Float32Array(feats));
+  return { feats, label: pred.label, confidence: pred.confidence };
+})));
+"""
+        with tempfile.TemporaryDirectory() as tmp2:
+            t2 = Path(tmp2)
+            sf = t2 / "seq.json"
+            sf.write_text(json.dumps(seq_cases), encoding="utf-8")
+            sd = t2 / "sdriver.mjs"
+            sd.write_text(seq_driver % {"sequence": (WEB / "src" / "sequence.js").as_uri()}, encoding="utf-8")
+            sproc = subprocess.run(["node", str(sd), str(sf), str(seq_json)], capture_output=True, text=True)
+            if sproc.returncode != 0:
+                print("sequence node driver failed:\n" + sproc.stderr)
+                return 1
+            sjs = json.loads(sproc.stdout)
+
+        s_feat_delta = 0.0
+        s_conf_delta = 0.0
+        s_lbl_mis = 0
+        for (pf, pl, pc), j in zip(seq_py_out, sjs):
+            s_feat_delta = max(s_feat_delta, float(np.max(np.abs(pf - np.array(j["feats"], dtype=np.float32)))))
+            s_conf_delta = max(s_conf_delta, abs(pc - j["confidence"]))
+            if pl != j["label"]:
+                s_lbl_mis += 1
+        print(f"seq cases             : {len(seq_cases)}")
+        print(f"seq max feature delta : {s_feat_delta:.3e}")
+        print(f"seq label mismatches  : {s_lbl_mis}")
+        ok = ok and s_feat_delta <= FEATURE_TOL and s_conf_delta <= PROB_TOL and s_lbl_mis == 0
+
     print("\nPARITY OK" if ok else "\nPARITY FAILED")
     return 0 if ok else 1
 

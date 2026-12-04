@@ -183,3 +183,32 @@ test("import skips malformed lines instead of failing", () => {
 test("an empty calibration exports nothing", () => {
   assert.equal(fresh().toJSONL(), "");
 });
+
+test("multi-class calibration trains an in-browser softmax neural head", () => {
+  const c = fresh();
+  const one = hand(1);
+  const two = hand(9);
+  for (let i = 0; i < 8; i += 1) c.add("5", jitter(one, 2));
+  assert.equal(c.mode, "knn");
+  assert.equal(c.neuralAccuracy, null);
+
+  for (let i = 0; i < 8; i += 1) c.add("YES", jitter(two, 2));
+  assert.equal(c.mode, "softmax-nn");
+  assert.ok(c.neuralAccuracy >= 0.9);
+
+  const p1 = c.predict(featuresOf(jitter(one, 2)));
+  assert.equal(p1.label, "5");
+  assert.equal(p1.method, "softmax-nn");
+
+  const p2 = c.predict(featuresOf(jitter(two, 2)));
+  assert.equal(p2.label, "YES");
+  assert.equal(p2.method, "softmax-nn");
+
+  // Out-of-distribution shape still rejected
+  assert.equal(c.predict(featuresOf(hand(42))), null);
+
+  // Clearing back below 2 trained classes reverts to knn
+  c.clear("YES");
+  assert.equal(c.mode, "knn");
+  assert.equal(c.neuralAccuracy, null);
+});

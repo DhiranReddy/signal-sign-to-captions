@@ -227,3 +227,17 @@ test("in mixed mode, phrases are not hijacked by a lookalike A-Z MLP prediction"
   assert.equal(lettersResult.label, "B");
   assert.equal(lettersResult.source, "model");
 });
+
+test("when the trained MLP includes phrase labels, neural inference takes priority over rules", () => {
+  const classifier = {
+    labels: ["A", "B", "HELLO"],
+    predict: () => ({ label: "HELLO", confidence: 0.91, runnerUp: null }),
+    setMode() {},
+    reset() {},
+  };
+  const r = make({ classifier });
+  r.setMode("all");
+  const result = r.recognizeFrame(norm(OPEN), "Left", W, H);
+  assert.equal(result.label, "HELLO");
+  assert.equal(result.source, "model");
+});

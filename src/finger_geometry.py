@@ -83,11 +83,17 @@ def thumb_state(landmarks: list[tuple], handedness: str) -> FingerState:
     if tip_dist < ip_dist * 0.95:
         return "curled"
 
-    # Thumb extended outward
-    if handedness == "Right":
-        outward = tip[0] > mcp[0] + 5
+    # Thumb extended outward along the anatomical palm lateral axis (pinky -> index MCP)
+    # rather than raw screen X, so tilted and mirrored hands still resolve accurately.
+    index_mcp_pt = _pt(landmarks, INDEX_MCP)
+    pinky_mcp_pt = _pt(landmarks, PINKY_MCP)
+    lat = index_mcp_pt - pinky_mcp_pt
+    lat_len = float(np.linalg.norm(lat))
+    if lat_len > 1.0:
+        proj = float(np.dot(tip - mcp, lat) / lat_len)
+        outward = proj > 5.0
     else:
-        outward = tip[0] < mcp[0] - 5
+        outward = tip[0] > mcp[0] + 5 if handedness == "Right" else tip[0] < mcp[0] - 5
 
     if outward and tip_dist > ip_dist * 1.05:
         return "extended"

@@ -17,12 +17,13 @@ from src.gesture_classifier import (
 )
 from src.ml_gesture_model import MLGestureClassifier
 from src.motion_tracker import MotionTracker
+from src.sequence_model import SequenceGestureClassifier
 
 
 class EnsembleGestureRecognizer:
     """
-    Combines rule-based and custom ML recognizers and picks the best match by confidence.
-    Also smooths predictions over a short landmark window.
+    Combines rule-based, temporal sequence NN, and custom ML recognizers
+    and picks the best match by confidence.
     """
 
     SMOOTH_WINDOW = 5
@@ -32,8 +33,10 @@ class EnsembleGestureRecognizer:
         *,
         model_path: Path | None = None,
         dataset_path: Path | None = None,
+        sequence_model_path: Path | None = None,
     ) -> None:
         self._ml = MLGestureClassifier(model_path=model_path, dataset_path=dataset_path)
+        self._sequence = SequenceGestureClassifier(model_path=sequence_model_path)
         self._motion = MotionTracker()
         self._history: list[tuple[str, float, str]] = []
 
@@ -54,10 +57,15 @@ class EnsembleGestureRecognizer:
         """
         if not landmarks:
             self._history.clear()
+            self._sequence.reset()
             self._motion.reset()
             return None, "none", 0.0
 
-        dynamic = self._motion.update(landmarks, handedness, now=now)
+        dynamic = (
+            self._sequence.update(landmarks, handedness, now=now)
+            if self._sequence.ready
+            else self._motion.update(landmarks, handedness, now=now)
+        )
         if dynamic is not None:
             dyn_id, dyn_conf = dynamic
             dyn_cat = _category_for(dyn_id)
@@ -72,10 +80,19 @@ class EnsembleGestureRecognizer:
         candidates: list[tuple[str, float, str]] = []
 
         rule_id, rule_cat = classify_gesture(landmarks, handedness, mode=mode)
+        ml_classes = (
+            set(map(str, self._ml._model.classes_))
+            if self._ml._model is not None
+            else set()
+        )
         if rule_id:
-            # Phrases outrank the A-Z-only MLP outside Spelling mode so open palms
-            # or OK rings aren't hijacked into B or F.
-            rule_conf = 0.90 if (rule_cat == "phrase" and mode != MODE_SPELL) else 0.62
+            # Phrases outrank the A-Z-only MLP outside Spelling mode unless the
+            # trained MLP explicitly learned that phrase label itself.
+            rule_conf = (
+                0.90
+                if (rule_cat == "phrase" and mode != MODE_SPELL and rule_id not in ml_classes)
+                else 0.62
+            )
             candidates.append((rule_id, rule_conf, rule_cat))
 
         ml_id, ml_conf = self._ml.predict(landmarks, handedness)

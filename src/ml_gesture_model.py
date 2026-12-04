@@ -113,6 +113,7 @@ def train_and_save(
     model_path: Path | None = None,
     *,
     dataset_path: Path | None = None,
+    extra_datasets: list[Path] | None = None,
     min_samples_per_label: int = 20,
     test_size: float = 0.2,
     random_state: int = 42,
@@ -135,6 +136,7 @@ def train_and_save(
     X, y, counts, dataset_path = load_dataset(
         dataset_path=dataset_path,
         min_samples_per_label=min_samples_per_label,
+        extra_datasets=extra_datasets,
     )
     encoder = LabelEncoder()
     y_enc = encoder.fit_transform(y)

@@ -16,9 +16,9 @@
  * live video — so the model stays switchable rather than assumed correct.
  */
 
-import { landmarksToFeatures } from "./features.js?v=14";
-import { MotionTracker } from "./motion.js?v=14";
-import { classifyByRules } from "./rules.js?v=14";
+import { landmarksToFeatures } from "./features.js?v=15";
+import { SequenceClassifier } from "./sequence.js?v=15";
+import { classifyByRules } from "./rules.js?v=15";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;
@@ -43,7 +43,7 @@ export class Recognizer {
    * @param {import("./classifier.js").GestureClassifier} options.classifier
    * @param {import("./calibration.js").Calibration} options.calibration
    */
-  constructor({ classifier, calibration, motion = new MotionTracker() }) {
+  constructor({ classifier, calibration, motion = new SequenceClassifier() }) {
     this.classifier = classifier;
     this.calibration = calibration;
     this.motion = motion;
@@ -89,14 +89,14 @@ export class Recognizer {
       const pixels = landmarks.map((p) => ({ x: p.x * width, y: p.y * height }));
       const dynamic = this.motion.update(pixels, handedness, now);
       if (dynamic && this.#allowed(dynamic.label)) {
-        // Motion gestures fire cleanly after a brief trajectory (e.g. I -> J), so
-        // return directly without letting preceding static frames outvote them.
+        // Motion/sequence gestures fire cleanly after a brief trajectory (e.g. I -> J),
+        // so return directly without letting preceding static frames outvote them.
         this.history.length = 0;
         return {
           label: dynamic.label,
           confidence: dynamic.confidence,
           category: categoryFor(dynamic.label),
-          source: "motion",
+          source: dynamic.source || "motion",
           runnerUp: null,
         };
       }
@@ -160,11 +160,19 @@ export class Recognizer {
 
     const pixels = landmarks.map((p) => ({ x: p.x * width, y: p.y * height }));
     const rule = classifyByRules(pixels, handedness, this.mode);
+    const modelCoversRulePhrase = Boolean(
+      rule && this.classifier?.labels?.includes(rule.label),
+    );
 
     // Outside Letters mode, curated phrase gestures (HELLO, YES, NO, OK, LOVE,
-    // WATER, HELP, etc.) must outrank the A-Z-only MLP so an open palm or OK ring
-    // isn't hijacked into B or F.
-    if (this.mode !== "letters" && rule?.category === "phrase" && this.#allowed(rule.label)) {
+    // WATER, HELP, etc.) must outrank an A-Z-only MLP. If the trained MLP has
+    // learned that phrase directly (expanded neural model), let it run first.
+    if (
+      this.mode !== "letters" &&
+      rule?.category === "phrase" &&
+      !modelCoversRulePhrase &&
+      this.#allowed(rule.label)
+    ) {
       return {
         label: rule.label,
         confidence: RULE_CONFIDENCE,

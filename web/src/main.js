@@ -14,16 +14,17 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=14";
-import { SpellCorrector, WordProcessor } from "./words.js?v=14";
-import { Speaker } from "./speech.js?v=14";
+} from "./classifier.js?v=15";
+import { SpellCorrector, WordProcessor } from "./words.js?v=15";
+import { Speaker } from "./speech.js?v=15";
 import {
   groupLabels, shapeFor, MOTION_LETTERS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
-} from "./guide.js?v=14";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=14";
-import { Calibration, MIN_SAMPLES } from "./calibration.js?v=14";
-import { Recognizer } from "./recognizer.js?v=14";
-import { sfx } from "./audio.js?v=14";
+} from "./guide.js?v=15";
+import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=15";
+import { Calibration, MIN_SAMPLES } from "./calibration.js?v=15";
+import { Recognizer } from "./recognizer.js?v=15";
+import { SequenceClassifier } from "./sequence.js?v=15";
+import { sfx } from "./audio.js?v=15";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -109,7 +110,7 @@ const dom = Object.fromEntries(
     "calib-select", "calib-record", "calib-forget", "calib-status", "calib-meter",
     "calib-progress", "calib-hint", "calib-summary",
     "calib-export", "calib-import", "calib-file",
-    "framing-pill", "sfx-toggle",
+    "framing-pill", "hands-pill", "sfx-toggle",
     "toast",
   ].map((id) => [id.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), el(id)]),
 );
@@ -200,23 +201,30 @@ async function loadAssets() {
   const runtime = await resolveRuntime();
   const { FilesetResolver, HandLandmarker } = runtime.module;
 
-  const [vision, classifier, corrector] = await Promise.all([
+  const [vision, classifier, corrector, sequence] = await Promise.all([
     FilesetResolver.forVisionTasks(runtime.wasmBase),
     GestureClassifier.load(`./public/model/gesture_mlp.json?v=${ASSET_VERSION}`),
     SpellCorrector.load(`./public/model/words.json?v=${ASSET_VERSION}`),
+    SequenceClassifier.load(`./public/model/sequence_mlp.json?v=${ASSET_VERSION}`).catch(
+      () => new SequenceClassifier(),
+    ),
   ]);
   state.runtimeSource = runtime.source;
 
   state.landmarker = await HandLandmarker.createFromOptions(vision, {
     baseOptions: { modelAssetPath: runtime.task, delegate: "GPU" },
     runningMode: "VIDEO",
-    numHands: 1,
+    numHands: 2,
     minHandDetectionConfidence: 0.7,
     minTrackingConfidence: 0.6,
   });
 
   state.classifier = classifier;
-  state.recognizer = new Recognizer({ classifier, calibration: state.calibration });
+  state.recognizer = new Recognizer({
+    classifier,
+    calibration: state.calibration,
+    motion: sequence,
+  });
   state.recognizer.useModel = settings.useModel;
   state.recognizer.setMode(settings.mode);
   state.words = new WordProcessor(corrector, { pauseMs: settings.pauseMs });
@@ -584,12 +592,12 @@ function checkHandFraming(landmarks) {
   }
 }
 
-function drawSkeleton(ctx, landmarks, w, h) {
+function drawSkeleton(ctx, landmarks, w, h, isPrimary = true) {
   ctx.save();
-  ctx.lineWidth = Math.max(2.5, w / 320);
+  ctx.lineWidth = Math.max(isPrimary ? 2.5 : 1.8, w / (isPrimary ? 320 : 420));
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.strokeStyle = "rgba(224, 155, 96, 0.88)";
+  ctx.strokeStyle = isPrimary ? "rgba(224, 155, 96, 0.88)" : "rgba(164, 103, 61, 0.42)";
 
   ctx.beginPath();
   for (const [a, b] of HAND_CONNECTIONS) {
@@ -598,7 +606,7 @@ function drawSkeleton(ctx, landmarks, w, h) {
   }
   ctx.stroke();
 
-  const r = Math.max(2.8, w / 260);
+  const r = Math.max(isPrimary ? 2.8 : 2.2, w / (isPrimary ? 260 : 320));
   for (let i = 0; i < landmarks.length; i += 1) {
     const point = landmarks[i];
     const px = point.x * w;
@@ -607,10 +615,12 @@ function drawSkeleton(ctx, landmarks, w, h) {
 
     ctx.beginPath();
     ctx.arc(px, py, isTip ? r * 1.3 : r, 0, Math.PI * 2);
-    ctx.fillStyle = isTip ? "rgba(255, 230, 180, 0.98)" : "rgba(253, 248, 240, 0.92)";
+    ctx.fillStyle = isTip
+      ? (isPrimary ? "rgba(255, 230, 180, 0.98)" : "rgba(246, 239, 228, 0.55)")
+      : (isPrimary ? "rgba(253, 248, 240, 0.92)" : "rgba(253, 248, 240, 0.45)");
     ctx.fill();
 
-    if (isTip) {
+    if (isTip && isPrimary) {
       ctx.beginPath();
       ctx.arc(px, py, r * 1.8, 0, Math.PI * 2);
       ctx.strokeStyle = "rgba(164, 103, 61, 0.65)";
@@ -619,6 +629,27 @@ function drawSkeleton(ctx, landmarks, w, h) {
     }
   }
   ctx.restore();
+}
+
+function selectPrimaryHand(result) {
+  const hands = result.landmarks || [];
+  if (!hands.length) return { idx: -1, landmarks: null, handedness: "Right", count: 0 };
+  let bestIdx = 0;
+  let bestSpan = -1;
+  for (let i = 0; i < hands.length; i += 1) {
+    const lm = hands[i];
+    const span = Math.hypot(lm[9].x - lm[0].x, lm[9].y - lm[0].y);
+    if (span > bestSpan) {
+      bestSpan = span;
+      bestIdx = i;
+    }
+  }
+  return {
+    idx: bestIdx,
+    landmarks: hands[bestIdx],
+    handedness: result.handednesses?.[bestIdx]?.[0]?.categoryName || "Right",
+    count: hands.length,
+  };
 }
 
 function loop() {
@@ -636,15 +667,17 @@ function loop() {
     dom.fpsPill.textContent = `${state.frameTimes.length} fps`;
 
     const result = state.landmarker.detectForVideo(video, now);
-    const landmarks = result.landmarks?.[0] || null;
-    const handedness = result.handednesses?.[0]?.[0]?.categoryName || "Right";
+    const { idx, landmarks, handedness, count } = selectPrimaryHand(result);
+    if (dom.handsPill) dom.handsPill.hidden = count < 2;
 
     checkHandFraming(landmarks);
 
     const ctx = overlay.getContext("2d");
     ctx.clearRect(0, 0, overlay.width, overlay.height);
-    if (landmarks && settings.skeleton) {
-      drawSkeleton(ctx, landmarks, overlay.width, overlay.height);
+    if (settings.skeleton && result.landmarks?.length) {
+      result.landmarks.forEach((lm, handIdx) => {
+        drawSkeleton(ctx, lm, overlay.width, overlay.height, handIdx === idx);
+      });
     }
 
     step(landmarks, handedness, now);
@@ -715,8 +748,9 @@ function step(landmarks, handedness, now) {
   state.neutralSince = null;
 
   const SOURCE_NAMES = {
-    you: "Your calibration",
+    you: state.calibration.mode === "softmax-nn" ? "Personal NN" : "Your calibration",
     model: "Neural MLP",
+    "sequence-nn": "Sequence NN",
     motion: "Motion tracker",
     rules: "Shape rules",
   };
@@ -734,7 +768,7 @@ function step(landmarks, handedness, now) {
   }
   words.setPreview(text);
 
-  if (source === "motion") {
+  if (source === "motion" || source === "sequence-nn") {
     if (now >= state.cooldownUntil) {
       words.addGesture(text, category);
       state.lastCommitted = text;
@@ -843,9 +877,12 @@ function refreshCalibrationUI() {
   const label = dom.calibSelect.value;
   const count = label ? calibration.countFor(label) : 0;
   const trained = calibration.trainedLabels.length;
+  const nnAcc = calibration.neuralAccuracy;
 
   dom.calibSummary.textContent = trained
-    ? `${trained} gesture${trained === 1 ? "" : "s"} tuned`
+    ? (nnAcc !== null
+        ? `${trained} gestures · NN ${Math.round(nnAcc * 100)}%`
+        : `${trained} gesture${trained === 1 ? "" : "s"} tuned`)
     : "not calibrated";
 
   dom.calibForget.disabled = count === 0 || Boolean(state.recording);

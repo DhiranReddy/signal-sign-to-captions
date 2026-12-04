@@ -52,8 +52,19 @@ export function thumbState(lm, handedness) {
 
   if (tipDist < ipDist * 0.95) return "curled";
 
-  const outward =
-    handedness === "Right" ? tip.x > mcp.x + 5 : tip.x < mcp.x - 5;
+  // Project thumb vector onto the anatomical palm lateral axis (pinky -> index MCP)
+  // rather than raw screen X, keeping detection accurate under tilt and mirroring.
+  const pinkyMcp = px(lm, PINKY_MCP);
+  const latX = indexMcp.x - pinkyMcp.x;
+  const latY = indexMcp.y - pinkyMcp.y;
+  const latLen = Math.hypot(latX, latY);
+  let outward = false;
+  if (latLen > 1) {
+    const proj = ((tip.x - mcp.x) * latX + (tip.y - mcp.y) * latY) / latLen;
+    outward = proj > 5;
+  } else {
+    outward = handedness === "Right" ? tip.x > mcp.x + 5 : tip.x < mcp.x - 5;
+  }
   if (outward && tipDist > ipDist * 1.05) return "extended";
 
   if (dist(tip, indexMcp) < palmSize(lm) * 0.45) return "bent";
