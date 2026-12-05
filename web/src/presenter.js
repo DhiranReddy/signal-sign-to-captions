@@ -6,8 +6,8 @@ const largerBtn = document.getElementById("larger-btn");
 const fullscreenBtn = document.getElementById("fullscreen-btn");
 
 const THEMES = [
-  { id: "light", label: "Theme: Warm" },
-  { id: "dark", label: "Theme: Dark" },
+  { id: "dark", label: "Theme: Obsidian" },
+  { id: "light", label: "Theme: Light" },
   { id: "contrast", label: "Theme: Contrast" },
   { id: "transparent", label: "Theme: Clear" },
 ];

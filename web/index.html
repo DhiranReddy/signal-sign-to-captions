@@ -1,60 +1,78 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Signal — Sign to Captions</title>
+    <title>Signal — Sign to Captions Studio</title>
     <meta
       name="description"
-      content="Turn hand gestures into live captions and speech for video calls. Runs entirely in your browser — your camera never leaves your device."
+      content="Turn hand gestures into live captions and speech for video calls. Neural A–Z, temporal motion J/Z/wave, and personal calibration running 100% on-device."
     />
-    <meta name="theme-color" content="#faf6ef" />
-    <meta property="og:title" content="Signal — Sign to Captions" />
-    <meta property="og:description" content="Turn hand gestures into live captions and speech for video calls. Real-time and 100% on-device." />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#03080b" />
+    <meta property="og:title" content="Signal — Sign to Captions Studio" />
+    <meta property="og:description" content="Turn hand gestures into live captions and speech for video calls. Real-time neural vision running 100% on-device." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="Signal — Sign to Captions" />
-    <meta name="twitter:description" content="Turn hand gestures into live captions and speech for video calls. Real-time and 100% on-device." />
+    <meta name="twitter:title" content="Signal — Sign to Captions Studio" />
+    <meta name="twitter:description" content="Turn hand gestures into live captions and speech for video calls. Real-time neural vision running 100% on-device." />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..700&family=Inter:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=15" />
+    <link rel="stylesheet" href="./styles.css?v=16" />
     <link
       rel="icon"
-      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👋</text></svg>"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230e151d'/><rect x='5' y='11' width='3' height='10' rx='1.5' fill='%23d6ffac'/><rect x='11' y='6' width='4' height='20' rx='2' fill='%23e3f5ff'/><rect x='18' y='4' width='4' height='24' rx='2' fill='%23d6ffac'/><rect x='25' y='9' width='3' height='14' rx='1.5' fill='%23a9c5db'/></svg>"
     />
   </head>
   <body>
+    <div class="aurora-backdrop" aria-hidden="true">
+      <div class="aurora-layer aurora-layer-a"></div>
+      <div class="aurora-layer aurora-layer-b"></div>
+    </div>
+
+    <a href="#main-content" class="skip-link">Skip to workspace</a>
+
     <header class="topbar">
       <a class="brand" href="./">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-               stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 13V4.5a1.5 1.5 0 0 1 3 0V11" />
-            <path d="M11 11V3.5a1.5 1.5 0 0 1 3 0V11" />
-            <path d="M14 11.5V5.5a1.5 1.5 0 0 1 3 0V13" />
-            <path d="M17 8.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6v-1l-2.2-3.3a1.5 1.5 0 0 1 2.4-1.8L8 11" />
+          <svg class="pulse-mark" viewBox="0 0 32 32" fill="none">
+            <rect x="2" y="10" width="3" height="12" rx="1.5" fill="currentColor" style="--i:0" />
+            <rect x="7.5" y="5" width="3.5" height="22" rx="1.75" fill="currentColor" style="--i:1" />
+            <rect x="13.5" y="2" width="4" height="28" rx="2" fill="var(--accent-lime)" style="--i:2" />
+            <rect x="20" y="6" width="3.5" height="20" rx="1.75" fill="currentColor" style="--i:3" />
+            <rect x="26" y="11" width="3" height="10" rx="1.5" fill="currentColor" style="--i:4" />
           </svg>
         </span>
         <span class="brand-text">
           <span class="brand-name">Signal</span>
-          <span class="brand-tag">Sign to captions</span>
+          <span class="brand-tag">On-device Sign Studio</span>
         </span>
       </a>
 
       <div class="topbar-actions">
-        <span class="badge" title="Recognition runs locally. No video is uploaded.">
-          <span class="badge-dot" aria-hidden="true"></span>On-device
+        <span class="badge" title="All neural inference and video stay inside this browser tab.">
+          <span class="badge-dot" aria-hidden="true"></span>
+          <span>Zero-upload AI</span>
         </span>
-        <button type="button" id="guide-btn" class="btn btn-quiet">Gesture guide</button>
+        <button
+          type="button"
+          id="theme-toggle-btn"
+          class="btn btn-quiet btn-sm"
+          aria-pressed="false"
+          title="Switch between Obsidian Aurora and Editorial Light themes"
+        >
+          Light mode
+        </button>
+        <button type="button" id="guide-btn" class="btn btn-accent btn-sm">Gesture guide</button>
       </div>
     </header>
 
-    <main>
+    <main id="main-content" tabindex="-1">
       <section class="stage">
         <div class="viewport" id="viewport">
           <video id="video" playsinline muted aria-hidden="true"></video>
@@ -63,16 +81,22 @@
 
           <div class="onboard" id="onboard">
             <div class="onboard-inner">
-              <span class="eyebrow">Live captioning</span>
-              <h2>Say it with your hands.</h2>
+              <span class="eyebrow">Real-time vision &amp; neural captions</span>
+              <h1>Sign at the speed of thought.</h1>
               <p>
-                Signal reads your hand, writes what you sign, and can speak it
-                aloud. Everything happens inside this tab — no video is ever
-                uploaded.
+                Signal reads static ASL, tracks dynamic trajectories like J, Z &amp; waves,
+                and speaks captions aloud — entirely inside your browser.
               </p>
-              <button type="button" id="start-btn" class="btn btn-primary btn-lg">
-                Enable camera
-              </button>
+              <div class="onboard-actions">
+                <button type="button" id="start-btn" class="btn btn-primary btn-lg">
+                  Enable camera
+                </button>
+                <div class="onboard-chips" aria-hidden="true">
+                  <span>96.6% A–Z MLP</span>
+                  <span>Sequence NN</span>
+                  <span>2-Hand Mesh</span>
+                </div>
+              </div>
               <p class="onboard-note" id="onboard-note">
                 Works in Chrome, Edge, and Safari on <code>localhost</code> or HTTPS.
               </p>
@@ -109,11 +133,14 @@
 
         <div class="card caption-card">
           <div class="card-head">
-            <h2 class="card-title">Captions</h2>
+            <h2 class="card-title">Live Captions</h2>
             <div class="card-head-right">
               <span class="note" id="correction" aria-live="polite"></span>
               <button type="button" id="speak-all-btn" class="btn btn-quiet btn-sm">
                 Read aloud
+              </button>
+              <button type="button" id="present-btn" class="btn btn-accent btn-sm">
+                Present
               </button>
             </div>
           </div>
@@ -122,6 +149,22 @@
           </p>
           <div class="suggestions" id="suggestions" hidden aria-label="Word completions"></div>
           <p class="caption-sub" id="caption-sub">&nbsp;</p>
+
+          <div class="caption-toolbar" role="toolbar" aria-label="Transcript actions and punctuation">
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-quiet btn-xs punct-btn" data-punct="." title="Add period">.</button>
+              <button type="button" class="btn btn-quiet btn-xs punct-btn" data-punct="," title="Add comma">,</button>
+              <button type="button" class="btn btn-quiet btn-xs punct-btn" data-punct="?" title="Add question mark">?</button>
+              <button type="button" class="btn btn-quiet btn-xs punct-btn" data-punct="!" title="Add exclamation">!</button>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" id="space-btn" class="btn btn-quiet btn-xs">Space</button>
+              <button type="button" id="undo-btn" class="btn btn-quiet btn-xs" disabled>Undo</button>
+              <button type="button" id="back-btn" class="btn btn-quiet btn-xs">Back</button>
+              <button type="button" id="copy-btn" class="btn btn-quiet btn-xs">Copy</button>
+              <button type="button" id="clear-btn" class="btn btn-quiet btn-xs btn-danger">Clear</button>
+            </div>
+          </div>
         </div>
 
         <div class="card history-card">
@@ -147,175 +190,151 @@
       </section>
 
       <aside class="sidebar">
-        <div class="card">
-          <h2 class="card-title">Recognition</h2>
-          <div class="segmented" role="radiogroup" aria-label="Recognition mode">
-            <button type="button" role="radio" aria-checked="true" data-mode="all" class="seg on">All</button>
-            <button type="button" role="radio" aria-checked="false" data-mode="words" class="seg">Words</button>
-            <button type="button" role="radio" aria-checked="false" data-mode="letters" class="seg">Letters</button>
+        <div class="card studio-dock">
+          <div class="dock-tabs" role="tablist" aria-label="Studio controls">
+            <button type="button" role="tab" aria-selected="true" aria-controls="panel-engine" id="tab-engine" data-tab="engine" class="dock-tab on">Engine</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="panel-teach" id="tab-teach" data-tab="teach" class="dock-tab">Teach</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="panel-voice" id="tab-voice" data-tab="voice" class="dock-tab">Voice</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="panel-camera" id="tab-camera" data-tab="camera" class="dock-tab">Camera</button>
           </div>
-          <p class="hint" id="mode-hint">
-            Everything at once. Switch to Letters when fingerspelling a name.
-          </p>
 
-          <label class="switch">
-            <input type="checkbox" id="model-toggle" checked />
-            <span class="switch-track" aria-hidden="true"><i></i></span>
-            <span class="switch-text">Use trained model for letters</span>
-          </label>
-          <p class="hint hint-tight">
-            Trained A–Z neural network (96.6% held-out accuracy). J, Z &amp; waves use motion tracking; digits &amp; phrases use geometry rules.
-          </p>
+          <section id="panel-engine" role="tabpanel" aria-labelledby="tab-engine" class="dock-panel">
+            <h2 class="card-title">Recognition Mode</h2>
+            <div class="segmented" role="radiogroup" aria-label="Recognition mode">
+              <button type="button" role="radio" aria-checked="true" data-mode="all" class="seg on">All</button>
+              <button type="button" role="radio" aria-checked="false" data-mode="words" class="seg">Words</button>
+              <button type="button" role="radio" aria-checked="false" data-mode="letters" class="seg">Letters</button>
+            </div>
+            <p class="hint" id="mode-hint">
+              Everything at once. Switch to Letters when fingerspelling a name.
+            </p>
 
-          <label class="field">
-            <span class="field-label">Hold to confirm <output id="hold-out">0.33s</output></span>
-            <input type="range" id="hold-range" min="150" max="1500" step="10" value="330" />
-          </label>
-          <label class="field">
-            <span class="field-label">Pause for space <output id="pause-out">0.73s</output></span>
-            <input type="range" id="pause-range" min="300" max="3000" step="10" value="730" />
-          </label>
-        </div>
-
-        <div class="card">
-          <h2 class="card-title">Voice &amp; Audio</h2>
-          <label class="switch">
-            <input type="checkbox" id="speak-toggle" />
-            <span class="switch-track" aria-hidden="true"><i></i></span>
-            <span class="switch-text">Speak each word aloud</span>
-          </label>
-          <label class="switch">
-            <input type="checkbox" id="sfx-toggle" checked />
-            <span class="switch-track" aria-hidden="true"><i></i></span>
-            <span class="switch-text">Chime on gesture confirm</span>
-          </label>
-          <div id="voice-fields" hidden>
-            <label class="field">
-              <span class="field-label">Voice</span>
-              <div style="display: flex; gap: 8px; align-items: center;">
-                <select id="voice-select" class="select" style="flex: 1;"></select>
-                <button type="button" id="voice-test-btn" class="btn btn-quiet btn-sm" title="Preview selected voice">Test</button>
-              </div>
+            <label class="switch">
+              <input type="checkbox" id="model-toggle" checked />
+              <span class="switch-track" aria-hidden="true"><i></i></span>
+              <span class="switch-text">Use neural MLP for letters</span>
             </label>
-            <label class="field">
-              <span class="field-label">Rate <output id="rate-out">1.0×</output></span>
-              <input type="range" id="rate-range" min="0.6" max="1.6" step="0.05" value="1" />
+            <p class="hint hint-tight">
+              Trained A–Z neural network (96.6% held-out accuracy). J, Z &amp; waves run on the Sequence NN; digits &amp; phrases use geometry rules.
+            </p>
+
+            <label class="field" for="hold-range">
+              <span class="field-label">Hold to confirm <output id="hold-out">0.33s</output></span>
+              <input type="range" id="hold-range" min="150" max="1500" step="10" value="330" />
             </label>
-            <label class="field">
-              <span class="field-label">Pitch <output id="pitch-out">1.0</output></span>
-              <input type="range" id="pitch-range" min="0.5" max="1.5" step="0.05" value="1" />
+            <label class="field" for="pause-range">
+              <span class="field-label">Pause for space <output id="pause-out">0.73s</output></span>
+              <input type="range" id="pause-range" min="300" max="3000" step="10" value="730" />
             </label>
-          </div>
-          <p class="hint" id="voice-hint" hidden>
-            This browser has no speech voices available.
-          </p>
-        </div>
+          </section>
 
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">Teach your hand</h2>
-            <span class="note" id="calib-summary">not calibrated</span>
-          </div>
-          <p class="hint hint-tight">
-            The built-in recogniser was trained on other people's hands. Record a
-            few examples of a gesture as <em>you</em> make it and Signal will
-            match yours first.
-          </p>
-          <label class="field">
-            <span class="field-label">Gesture</span>
-            <select id="calib-select" class="select"></select>
-          </label>
-          <div class="btn-grid">
-            <button type="button" id="calib-record" class="btn btn-primary" disabled>
-              Record
+          <section id="panel-teach" role="tabpanel" aria-labelledby="tab-teach" class="dock-panel" hidden>
+            <div class="card-head">
+              <h2 class="card-title">Personal Neural Head</h2>
+              <span class="note" id="calib-summary">not calibrated</span>
+            </div>
+            <p class="hint hint-tight">
+              Record your own hand on any letter, digit, or phrase. With 2+ signs recorded, Signal trains an in-browser Softmax NN tailored to you.
+            </p>
+            <label class="field" for="calib-select">
+              <span class="field-label">Gesture</span>
+              <select id="calib-select" class="select"></select>
+            </label>
+            <div class="btn-grid">
+              <button type="button" id="calib-record" class="btn btn-primary" disabled>
+                Record
+              </button>
+              <button type="button" id="calib-forget" class="btn btn-quiet" disabled>
+                Forget
+              </button>
+            </div>
+            <div class="calib-status" id="calib-status" hidden>
+              <div class="meter meter-inline" aria-hidden="true"><i id="calib-meter"></i></div>
+              <span id="calib-progress">0 / 15</span>
+            </div>
+            <p class="hint" id="calib-hint">Enable the camera to record samples.</p>
+
+            <div class="btn-grid calib-io">
+              <button type="button" id="calib-export" class="btn btn-quiet btn-sm" disabled>
+                Export dataset
+              </button>
+              <button type="button" id="calib-import" class="btn btn-quiet btn-sm">
+                Import
+              </button>
+            </div>
+            <input type="file" id="calib-file" accept=".jsonl,.json,.txt" hidden />
+            <p class="hint hint-tight">
+              Exports <code>gesture_landmarks.jsonl</code> for offline training via <code>train_gesture_model.py</code>.
+            </p>
+          </section>
+
+          <section id="panel-voice" role="tabpanel" aria-labelledby="tab-voice" class="dock-panel" hidden>
+            <h2 class="card-title">Voice &amp; Audio Feedback</h2>
+            <label class="switch">
+              <input type="checkbox" id="speak-toggle" />
+              <span class="switch-track" aria-hidden="true"><i></i></span>
+              <span class="switch-text">Speak each word aloud</span>
+            </label>
+            <label class="switch">
+              <input type="checkbox" id="sfx-toggle" checked />
+              <span class="switch-track" aria-hidden="true"><i></i></span>
+              <span class="switch-text">Chime on gesture confirm</span>
+            </label>
+            <div id="voice-fields" hidden>
+              <label class="field" for="voice-select">
+                <span class="field-label">Voice</span>
+                <div class="voice-row">
+                  <select id="voice-select" class="select"></select>
+                  <button type="button" id="voice-test-btn" class="btn btn-quiet btn-sm" title="Preview selected voice">Test</button>
+                </div>
+              </label>
+              <label class="field" for="rate-range">
+                <span class="field-label">Rate <output id="rate-out">1.0×</output></span>
+                <input type="range" id="rate-range" min="0.6" max="1.6" step="0.05" value="1" />
+              </label>
+              <label class="field" for="pitch-range">
+                <span class="field-label">Pitch <output id="pitch-out">1.0</output></span>
+                <input type="range" id="pitch-range" min="0.5" max="1.5" step="0.05" value="1" />
+              </label>
+            </div>
+            <p class="hint" id="voice-hint" hidden>
+              This browser has no speech voices available.
+            </p>
+          </section>
+
+          <section id="panel-camera" role="tabpanel" aria-labelledby="tab-camera" class="dock-panel" hidden>
+            <h2 class="card-title">Camera &amp; Visuals</h2>
+            <label class="field" id="camera-field" hidden for="camera-select">
+              <span class="field-label">Source</span>
+              <select id="camera-select" class="select"></select>
+            </label>
+            <label class="switch">
+              <input type="checkbox" id="skeleton-toggle" checked />
+              <span class="switch-track" aria-hidden="true"><i></i></span>
+              <span class="switch-text">Hand skeleton overlay</span>
+            </label>
+            <label class="switch">
+              <input type="checkbox" id="mirror-toggle" checked />
+              <span class="switch-track" aria-hidden="true"><i></i></span>
+              <span class="switch-text">Mirror video</span>
+            </label>
+            <button type="button" id="camera-toggle-btn" class="btn btn-quiet btn-block" hidden>
+              Pause camera
             </button>
-            <button type="button" id="calib-forget" class="btn btn-quiet" disabled>
-              Forget
-            </button>
-          </div>
-          <div class="calib-status" id="calib-status" hidden>
-            <div class="meter meter-inline" aria-hidden="true"><i id="calib-meter"></i></div>
-            <span id="calib-progress">0 / 15</span>
-          </div>
-          <p class="hint" id="calib-hint">Enable the camera to record samples.</p>
+          </section>
 
-          <div class="btn-grid calib-io">
-            <button type="button" id="calib-export" class="btn btn-quiet btn-sm" disabled>
-              Export dataset
-            </button>
-            <button type="button" id="calib-import" class="btn btn-quiet btn-sm">
-              Import
-            </button>
-          </div>
-          <input type="file" id="calib-file" accept=".jsonl,.json,.txt" hidden />
-          <p class="hint hint-tight">
-            Exports <code>gesture_landmarks.jsonl</code> — the format
-            <code>train_gesture_model.py</code> reads, so recorded samples can
-            train a real model.
-          </p>
-        </div>
-
-        <div class="card">
-          <h2 class="card-title">Transcript &amp; Punctuation</h2>
-          <div class="btn-grid punct-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 8px;">
-            <button type="button" class="btn btn-quiet punct-btn" data-punct="." title="Add period">. period</button>
-            <button type="button" class="btn btn-quiet punct-btn" data-punct="," title="Add comma">, comma</button>
-            <button type="button" class="btn btn-quiet punct-btn" data-punct="?" title="Add question mark">? ask</button>
-            <button type="button" class="btn btn-quiet punct-btn" data-punct="!" title="Add exclamation">! bang</button>
-          </div>
-          <div class="btn-grid">
-            <button type="button" id="space-btn" class="btn btn-quiet">Space</button>
-            <button type="button" id="undo-btn" class="btn btn-quiet" disabled>Undo</button>
-            <button type="button" id="back-btn" class="btn btn-quiet">Backspace</button>
-            <button type="button" id="copy-btn" class="btn btn-quiet">Copy</button>
-          </div>
-          <button type="button" id="clear-btn" class="btn btn-quiet btn-block btn-danger">
-            Clear transcript
-          </button>
-        </div>
-
-        <div class="card">
-          <h2 class="card-title">Presenting</h2>
-          <p class="hint hint-tight">
-            Opens a clean caption window sized for screen-sharing into Zoom,
-            Meet, or Teams.
-          </p>
-          <button type="button" id="present-btn" class="btn btn-primary btn-block">
-            Open caption window
-          </button>
-        </div>
-
-        <div class="card">
-          <h2 class="card-title">Camera &amp; status</h2>
-          <label class="field" id="camera-field" hidden>
-            <span class="field-label">Source</span>
-            <select id="camera-select" class="select"></select>
-          </label>
-          <label class="switch">
-            <input type="checkbox" id="skeleton-toggle" checked />
-            <span class="switch-track" aria-hidden="true"><i></i></span>
-            <span class="switch-text">Hand skeleton</span>
-          </label>
-          <label class="switch">
-            <input type="checkbox" id="mirror-toggle" checked />
-            <span class="switch-track" aria-hidden="true"><i></i></span>
-            <span class="switch-text">Mirror video</span>
-          </label>
           <dl class="status">
             <div><dt>Recognizer</dt><dd id="status-model">loading…</dd></div>
             <div><dt>Vocabulary</dt><dd id="status-labels">—</dd></div>
             <div><dt>Camera</dt><dd id="status-camera">off</dd></div>
           </dl>
-          <button type="button" id="camera-toggle-btn" class="btn btn-quiet btn-block" style="margin-top: 12px;" hidden>
-            Pause camera
-          </button>
         </div>
       </aside>
     </main>
 
-    <dialog id="guide-dialog">
+    <dialog id="guide-dialog" aria-labelledby="guide-dialog-title" closedby="any">
       <div class="dialog-head">
-        <h2>Gesture guide</h2>
+        <h2 id="guide-dialog-title">Gesture guide</h2>
         <button type="button" id="guide-close" class="icon-btn" aria-label="Close guide">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
                stroke-linecap="round" aria-hidden="true">
@@ -325,8 +344,8 @@
       </div>
       <div class="dialog-body">
         <p class="dialog-intro">
-          Hold a shape until the ring closes. Letters gather into a word; pause
-          and the word is committed, spell-checked, and spaced automatically.
+          Hold a shape until the ring closes, or trace J, Z, or wave in the air.
+          Letters buffer into a word; pause to auto-space and spell-check.
         </p>
         <input
           type="search"
@@ -340,6 +359,7 @@
         <ul class="keys">
           <li><kbd>Space</kbd> insert a space</li>
           <li><kbd>.,?!</kbd> insert punctuation</li>
+          <li><kbd>1</kbd>–<kbd>4</kbd> complete suggested word</li>
           <li><kbd>⌫</kbd> delete last character</li>
           <li><kbd>⌘Z</kbd> undo</li>
           <li><kbd>C</kbd> clear transcript</li>
@@ -350,7 +370,6 @@
           <li><kbd>F</kbd> toggle mirror video</li>
           <li><kbd>H</kbd> toggle skeleton</li>
           <li><kbd>M</kbd> cycle recognition mode</li>
-          <li><kbd>1</kbd>–<kbd>4</kbd> complete suggested word</li>
           <li><kbd>?</kbd> open this guide</li>
         </ul>
       </div>
@@ -358,7 +377,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="./src/boot-check.js?v=15"></script>
-    <script type="module" src="./src/main.js?v=15"></script>
+    <script src="./src/boot-check.js?v=16"></script>
+    <script type="module" src="./src/main.js?v=16"></script>
   </body>
 </html>

@@ -7,7 +7,7 @@
  * disagreeing recognizers in the browser buys inconsistency, not accuracy.
  */
 
-import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=15";
+import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=16";
 
 const MIN_CONFIDENCE = 0.56;
 const MIN_MARGIN = 0.1;

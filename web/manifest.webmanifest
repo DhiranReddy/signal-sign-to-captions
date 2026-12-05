@@ -5,11 +5,11 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#faf6ef",
-  "theme_color": "#faf6ef",
+  "background_color": "#03080b",
+  "theme_color": "#03080b",
   "icons": [
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23a4673d'/><text x='50' y='68' font-size='55' text-anchor='middle'>👋</text></svg>",
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230e151d'/><rect x='18' y='34' width='10' height='32' rx='5' fill='%23d6ffac'/><rect x='36' y='20' width='12' height='60' rx='6' fill='%23e3f5ff'/><rect x='54' y='14' width='12' height='72' rx='6' fill='%23d6ffac'/><rect x='74' y='28' width='10' height='44' rx='5' fill='%23a9c5db'/></svg>",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

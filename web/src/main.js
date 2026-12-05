@@ -14,17 +14,17 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=15";
-import { SpellCorrector, WordProcessor } from "./words.js?v=15";
-import { Speaker } from "./speech.js?v=15";
+} from "./classifier.js?v=16";
+import { SpellCorrector, WordProcessor } from "./words.js?v=16";
+import { Speaker } from "./speech.js?v=16";
 import {
   groupLabels, shapeFor, MOTION_LETTERS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
-} from "./guide.js?v=15";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=15";
-import { Calibration, MIN_SAMPLES } from "./calibration.js?v=15";
-import { Recognizer } from "./recognizer.js?v=15";
-import { SequenceClassifier } from "./sequence.js?v=15";
-import { sfx } from "./audio.js?v=15";
+} from "./guide.js?v=16";
+import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=16";
+import { Calibration, MIN_SAMPLES } from "./calibration.js?v=16";
+import { Recognizer } from "./recognizer.js?v=16";
+import { SequenceClassifier } from "./sequence.js?v=16";
+import { sfx } from "./audio.js?v=16";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -110,7 +110,7 @@ const dom = Object.fromEntries(
     "calib-select", "calib-record", "calib-forget", "calib-status", "calib-meter",
     "calib-progress", "calib-hint", "calib-summary",
     "calib-export", "calib-import", "calib-file",
-    "framing-pill", "hands-pill", "sfx-toggle",
+    "framing-pill", "hands-pill", "sfx-toggle", "theme-toggle-btn",
     "toast",
   ].map((id) => [id.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), el(id)]),
 );
@@ -118,6 +118,7 @@ const dom = Object.fromEntries(
 /* ------------------------------------------------------------- settings */
 
 const defaults = {
+  theme: "dark",
   mode: MODE_ALL,
   holdMs: 330,
   pauseMs: 730,
@@ -192,6 +193,37 @@ function toast(message) {
 function setStatus(node, text, kind = "") {
   node.textContent = text;
   node.className = kind;
+}
+
+function applyTheme(theme) {
+  const next = theme === "light" ? "light" : "dark";
+  settings.theme = next;
+  document.documentElement.dataset.theme = next;
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", next === "light" ? "#f4f7f9" : "#03080b");
+  if (dom.themeToggleBtn) {
+    const isLight = next === "light";
+    dom.themeToggleBtn.textContent = isLight ? "Obsidian mode" : "Light mode";
+    dom.themeToggleBtn.setAttribute("aria-pressed", String(isLight));
+    dom.themeToggleBtn.setAttribute(
+      "aria-label",
+      isLight ? "Switch to obsidian dark theme" : "Switch to light theme",
+    );
+  }
+}
+
+function activateTab(tabName) {
+  const tabs = document.querySelectorAll(".dock-tab");
+  const panels = document.querySelectorAll(".dock-panel");
+  tabs.forEach((btn) => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle("on", active);
+    btn.setAttribute("aria-selected", String(active));
+    btn.tabIndex = active ? 0 : -1;
+  });
+  panels.forEach((panel) => {
+    panel.hidden = panel.id !== `panel-${tabName}`;
+  });
 }
 
 /* ----------------------------------------------------------- load model */
@@ -402,6 +434,7 @@ function buildGuideDetail(panel, item) {
   teachBtn.style.marginTop = "10px";
   teachBtn.textContent = `Teach your hand “${item.text}”`;
   teachBtn.addEventListener("click", () => {
+    activateTab("teach");
     dom.calibSelect.value = item.label;
     refreshCalibrationUI();
     dom.guideDialog.close();
@@ -597,7 +630,7 @@ function drawSkeleton(ctx, landmarks, w, h, isPrimary = true) {
   ctx.lineWidth = Math.max(isPrimary ? 2.5 : 1.8, w / (isPrimary ? 320 : 420));
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.strokeStyle = isPrimary ? "rgba(224, 155, 96, 0.88)" : "rgba(164, 103, 61, 0.42)";
+  ctx.strokeStyle = isPrimary ? "rgba(169, 197, 219, 0.88)" : "rgba(169, 197, 219, 0.36)";
 
   ctx.beginPath();
   for (const [a, b] of HAND_CONNECTIONS) {
@@ -616,14 +649,14 @@ function drawSkeleton(ctx, landmarks, w, h, isPrimary = true) {
     ctx.beginPath();
     ctx.arc(px, py, isTip ? r * 1.3 : r, 0, Math.PI * 2);
     ctx.fillStyle = isTip
-      ? (isPrimary ? "rgba(255, 230, 180, 0.98)" : "rgba(246, 239, 228, 0.55)")
-      : (isPrimary ? "rgba(253, 248, 240, 0.92)" : "rgba(253, 248, 240, 0.45)");
+      ? (isPrimary ? "rgba(214, 255, 172, 0.98)" : "rgba(227, 245, 255, 0.52)")
+      : (isPrimary ? "rgba(227, 245, 255, 0.94)" : "rgba(227, 245, 255, 0.42)");
     ctx.fill();
 
     if (isTip && isPrimary) {
       ctx.beginPath();
       ctx.arc(px, py, r * 1.8, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(164, 103, 61, 0.65)";
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.72)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
@@ -1067,6 +1100,7 @@ function populateVoices(voices) {
 }
 
 function applySettingsToUI() {
+  applyTheme(settings.theme || "dark");
   setMode(settings.mode);
 
   dom.holdRange.value = settings.holdMs;
@@ -1232,6 +1266,29 @@ function openPresenter() {
 
 function wire() {
   dom.startBtn.addEventListener("click", startCamera);
+
+  dom.themeToggleBtn?.addEventListener("click", () => {
+    const next = settings.theme === "light" ? "dark" : "light";
+    applyTheme(next);
+    saveSettings();
+  });
+
+  const dockTabs = [...document.querySelectorAll(".dock-tab")];
+  dockTabs.forEach((btn, idx) => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+    btn.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+      e.preventDefault();
+      let nextIdx = idx;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % dockTabs.length;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + dockTabs.length) % dockTabs.length;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = dockTabs.length - 1;
+      const targetTab = dockTabs[nextIdx];
+      activateTab(targetTab.dataset.tab);
+      targetTab.focus();
+    });
+  });
 
   document.querySelectorAll(".seg").forEach((btn) => {
     btn.addEventListener("click", () => setMode(btn.dataset.mode));
@@ -1402,6 +1459,17 @@ function wire() {
   dom.guideBtn.addEventListener("click", () => dom.guideDialog.showModal());
   dom.guideClose.addEventListener("click", () => dom.guideDialog.close());
   dom.guideSearch.addEventListener("input", (e) => renderGuide(e.target.value));
+
+  let dialogPointerDownOutside = false;
+  dom.guideDialog.addEventListener("pointerdown", (e) => {
+    dialogPointerDownOutside = e.target === dom.guideDialog;
+  });
+  dom.guideDialog.addEventListener("pointerup", (e) => {
+    if (dialogPointerDownOutside && e.target === dom.guideDialog && dom.guideDialog.open) {
+      dom.guideDialog.close();
+    }
+    dialogPointerDownOutside = false;
+  });
 
   document.addEventListener("keydown", onKeyDown);
   window.addEventListener("beforeunload", () => {
