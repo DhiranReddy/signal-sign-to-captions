@@ -212,3 +212,53 @@ test("multi-class calibration trains an in-browser softmax neural head", () => {
   assert.equal(c.mode, "knn");
   assert.equal(c.neuralAccuracy, null);
 });
+
+test("custom phrase shortcuts create, persist, round-trip JSONL, and predict cleanly", () => {
+  const c = fresh();
+  const res1 = c.createCustomPhrase("Can you hear me?");
+  assert.ok(res1);
+  assert.equal(res1.created, true);
+  assert.equal(res1.text, "Can you hear me?");
+  assert.ok(res1.label.startsWith("CUSTOM_"));
+  assert.equal(c.isCustom(res1.label), true);
+
+  // Case-insensitive duplicate reuses the existing shortcut
+  const dup = c.createCustomPhrase("  can you hear me? ");
+  assert.equal(dup.created, false);
+  assert.equal(dup.label, res1.label);
+
+  const res2 = c.createCustomPhrase("Please mute");
+  assert.equal(res2.created, true);
+
+  const pose1 = hand(7);
+  const pose2 = hand(13);
+  for (let i = 0; i < 8; i += 1) {
+    c.add(res1.label, jitter(pose1, 2));
+    c.add(res2.label, jitter(pose2, 2));
+  }
+
+  assert.equal(c.predict(featuresOf(jitter(pose1, 2))).label, res1.label);
+  assert.equal(c.predict(featuresOf(jitter(pose2, 2))).label, res2.label);
+  assert.deepEqual(c.displayNames[res1.label], "Can you hear me?");
+
+  // Survive reload from localStorage
+  const reloaded = new Calibration();
+  assert.equal(reloaded.isCustom(res1.label), true);
+  assert.equal(reloaded.displayNames[res1.label], "Can you hear me?");
+  assert.equal(reloaded.predict(featuresOf(jitter(pose1, 2))).label, res1.label);
+
+  // JSONL export/import preserves custom display_text
+  const exported = reloaded.toJSONL();
+  assert.ok(exported.includes('"display_text":"Can you hear me?"'));
+
+  const imported = fresh();
+  imported.fromJSONL(exported);
+  assert.equal(imported.isCustom(res1.label), true);
+  assert.equal(imported.displayNames[res1.label], "Can you hear me?");
+  assert.equal(imported.predict(featuresOf(jitter(pose2, 2))).label, res2.label);
+
+  // Deleting custom phrase removes both samples and shortcut metadata
+  assert.equal(imported.deleteCustomPhrase(res1.label), true);
+  assert.equal(imported.isCustom(res1.label), false);
+  assert.equal(imported.countFor(res1.label), 0);
+});

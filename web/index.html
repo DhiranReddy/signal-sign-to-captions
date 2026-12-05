@@ -23,7 +23,7 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=16" />
+    <link rel="stylesheet" href="./styles.css?v=17" />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230e151d'/><rect x='5' y='11' width='3' height='10' rx='1.5' fill='%23d6ffac'/><rect x='11' y='6' width='4' height='20' rx='2' fill='%23e3f5ff'/><rect x='18' y='4' width='4' height='24' rx='2' fill='%23d6ffac'/><rect x='25' y='9' width='3' height='14' rx='1.5' fill='%23a9c5db'/></svg>"
@@ -248,11 +248,42 @@
                 Forget
               </button>
             </div>
+            <button type="button" id="calib-delete-custom" class="btn btn-quiet btn-xs btn-danger btn-delete-custom" hidden>
+              Delete custom shortcut
+            </button>
             <div class="calib-status" id="calib-status" hidden>
               <div class="meter meter-inline" aria-hidden="true"><i id="calib-meter"></i></div>
               <span id="calib-progress">0 / 15</span>
             </div>
             <p class="hint" id="calib-hint">Enable the camera to record samples.</p>
+
+            <div class="teach-divider"></div>
+
+            <div class="teach-custom">
+              <span class="field-label">Custom call shortcut</span>
+              <p class="hint hint-tight">
+                Create any spoken/captioned sentence, then bind a hand shape to it.
+              </p>
+              <div class="shortcut-row">
+                <input
+                  type="text"
+                  id="custom-phrase-input"
+                  class="input-text"
+                  maxlength="64"
+                  placeholder="e.g. Can you hear me?"
+                  aria-label="Custom phrase text"
+                />
+                <button type="button" id="custom-phrase-add" class="btn btn-accent btn-sm">
+                  Add
+                </button>
+              </div>
+              <div class="shortcut-presets" id="shortcut-presets" aria-label="Quick call shortcut presets">
+                <button type="button" class="preset-chip" data-phrase="Can you hear me?">+ Can you hear me?</button>
+                <button type="button" class="preset-chip" data-phrase="Please mute">+ Please mute</button>
+                <button type="button" class="preset-chip" data-phrase="One moment please">+ One moment please</button>
+                <button type="button" class="preset-chip" data-phrase="I have a question">+ I have a question</button>
+              </div>
+            </div>
 
             <div class="btn-grid calib-io">
               <button type="button" id="calib-export" class="btn btn-quiet btn-sm" disabled>
@@ -377,7 +408,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="./src/boot-check.js?v=16"></script>
-    <script type="module" src="./src/main.js?v=16"></script>
+    <script src="./src/boot-check.js?v=17"></script>
+    <script type="module" src="./src/main.js?v=17"></script>
   </body>
 </html>

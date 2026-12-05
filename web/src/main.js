@@ -10,21 +10,22 @@
 import {
   GestureClassifier,
   labelToText,
+  registerDisplayNames,
   categoryFor,
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=16";
-import { SpellCorrector, WordProcessor } from "./words.js?v=16";
-import { Speaker } from "./speech.js?v=16";
+} from "./classifier.js?v=17";
+import { SpellCorrector, WordProcessor } from "./words.js?v=17";
+import { Speaker } from "./speech.js?v=17";
 import {
   groupLabels, shapeFor, MOTION_LETTERS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
-} from "./guide.js?v=16";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=16";
-import { Calibration, MIN_SAMPLES } from "./calibration.js?v=16";
-import { Recognizer } from "./recognizer.js?v=16";
-import { SequenceClassifier } from "./sequence.js?v=16";
-import { sfx } from "./audio.js?v=16";
+} from "./guide.js?v=17";
+import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=17";
+import { Calibration, MIN_SAMPLES } from "./calibration.js?v=17";
+import { Recognizer } from "./recognizer.js?v=17";
+import { SequenceClassifier } from "./sequence.js?v=17";
+import { sfx } from "./audio.js?v=17";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -107,9 +108,10 @@ const dom = Object.fromEntries(
     "camera-field", "camera-select", "camera-toggle-btn", "skeleton-toggle", "mirror-toggle",
     "status-model", "status-labels", "status-camera",
     "guide-btn", "guide-dialog", "guide-close", "guide-search", "guide-groups",
-    "calib-select", "calib-record", "calib-forget", "calib-status", "calib-meter",
-    "calib-progress", "calib-hint", "calib-summary",
+    "calib-select", "calib-record", "calib-forget", "calib-delete-custom",
+    "calib-status", "calib-meter", "calib-progress", "calib-hint", "calib-summary",
     "calib-export", "calib-import", "calib-file",
+    "custom-phrase-input", "custom-phrase-add", "shortcut-presets",
     "framing-pill", "hands-pill", "sfx-toggle", "theme-toggle-btn",
     "toast",
   ].map((id) => [id.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), el(id)]),
@@ -266,10 +268,24 @@ async function loadAssets() {
     runtime.source === "vendored" ? "ready (vendored)" : "ready (cdn)",
     "ok",
   );
-  setStatus(dom.statusLabels, `${VOCABULARY.length} gestures`);
-  buildGuide(VOCABULARY);
-  buildCalibrationPicker(VOCABULARY);
+  syncVocabularyUI();
   render();
+}
+
+function fullVocabulary() {
+  return [...VOCABULARY, ...state.calibration.customLabels()];
+}
+
+function syncVocabularyUI(selectedLabel = null) {
+  registerDisplayNames(state.calibration.displayNames);
+  const customCount = state.calibration.customLabels().length;
+  setStatus(
+    dom.statusLabels,
+    customCount ? `${VOCABULARY.length} + ${customCount} custom` : `${VOCABULARY.length} gestures`,
+  );
+  const vocab = fullVocabulary();
+  buildGuide(vocab);
+  buildCalibrationPicker(vocab, selectedLabel);
 }
 
 /* ---------------------------------------------------------------- guide */
@@ -282,13 +298,13 @@ function buildGuide(labels) {
     items: group.items.map((label) => ({
       label,
       text: labelToText(label),
-      shape: shapeFor(label),
+      shape: shapeFor(label) || (state.calibration.isCustom(label) ? "Custom call shortcut — personalized hand pose" : null),
       motion: MOTION_LETTERS.has(label),
       confusable: CONFUSABLE.has(label),
       reason: PHRASE_REASONS[label] || null,
     })),
   }));
-  renderGuide("");
+  renderGuide(dom.guideSearch?.value || "");
 }
 
 function flagEl(text, title) {
@@ -894,20 +910,67 @@ function updateSessionStats() {
 
 /* ---------------------------------------------------------- calibration */
 
-function buildCalibrationPicker(labels) {
+function buildCalibrationPicker(labels, selectedLabel = null) {
+  const previous = selectedLabel || dom.calibSelect.value;
   dom.calibSelect.replaceChildren();
-  for (const label of labels) {
-    const option = document.createElement("option");
-    option.value = label;
-    option.textContent = labelToText(label);
-    dom.calibSelect.append(option);
+
+  const customLabels = labels.filter((l) => state.calibration.isCustom(l));
+  const builtinLabels = labels.filter((l) => !state.calibration.isCustom(l));
+  const sections = [];
+  if (customLabels.length) {
+    sections.push({ title: "Custom shortcuts", items: customLabels });
+  }
+  sections.push(...groupLabels(builtinLabels));
+
+  for (const section of sections) {
+    const group = document.createElement("optgroup");
+    group.label = section.title;
+    for (const label of section.items) {
+      const option = document.createElement("option");
+      option.value = label;
+      option.textContent = labelToText(label);
+      group.append(option);
+    }
+    dom.calibSelect.append(group);
+  }
+
+  if (previous && labels.includes(previous)) {
+    dom.calibSelect.value = previous;
+  } else if (labels.length) {
+    dom.calibSelect.value = labels[0];
   }
   refreshCalibrationUI();
+}
+
+function addCustomShortcut(rawText) {
+  const result = state.calibration.createCustomPhrase(rawText);
+  if (!result) {
+    toast("Enter a phrase for your custom shortcut");
+    dom.customPhraseInput?.focus();
+    return;
+  }
+  syncVocabularyUI(result.label);
+  if (dom.customPhraseInput) dom.customPhraseInput.value = "";
+  if (state.running) {
+    dom.calibRecord.focus();
+    toast(
+      result.created
+        ? `Added “${result.text}” — click Record to bind a hand shape`
+        : `Selected “${result.text}” — click Record to add samples`,
+    );
+  } else {
+    toast(
+      result.created
+        ? `Added “${result.text}” — enable camera to record its hand shape`
+        : `Selected “${result.text}”`,
+    );
+  }
 }
 
 function refreshCalibrationUI() {
   const { calibration } = state;
   const label = dom.calibSelect.value;
+  const isCustom = calibration.isCustom(label);
   const count = label ? calibration.countFor(label) : 0;
   const trained = calibration.trainedLabels.length;
   const nnAcc = calibration.neuralAccuracy;
@@ -921,6 +984,9 @@ function refreshCalibrationUI() {
   dom.calibForget.disabled = count === 0 || Boolean(state.recording);
   dom.calibExport.disabled = calibration.total === 0;
   dom.calibRecord.disabled = !state.running || Boolean(state.recording);
+  if (dom.calibDeleteCustom) {
+    dom.calibDeleteCustom.hidden = !isCustom || Boolean(state.recording);
+  }
 
   for (const option of dom.calibSelect.options) {
     const n = calibration.countFor(option.value);
@@ -932,10 +998,13 @@ function refreshCalibrationUI() {
   if (state.recording) return;
 
   if (!state.running) {
-    dom.calibHint.textContent = "Enable the camera to record samples.";
+    dom.calibHint.textContent = isCustom
+      ? "Custom shortcut ready — enable camera to record its hand shape."
+      : "Enable the camera to record samples.";
   } else if (!count) {
-    dom.calibHint.textContent =
-      `No samples yet. Hold the shape and record ${RECORD_TARGET} of them.`;
+    dom.calibHint.textContent = isCustom
+      ? `Hold any distinct hand shape for “${labelToText(label)}” and record ${RECORD_TARGET} samples.`
+      : `No samples yet. Hold the shape and record ${RECORD_TARGET} of them.`;
   } else if (count < MIN_SAMPLES) {
     dom.calibHint.textContent =
       `${count} recorded — ${MIN_SAMPLES - count} more before it is used.`;
@@ -1438,7 +1507,7 @@ function wire() {
     try {
       const added = state.calibration.fromJSONL(await file.text());
       state.recognizer?.reset();
-      refreshCalibrationUI();
+      syncVocabularyUI();
       toast(added ? `Imported ${added} samples` : "No usable samples in that file");
     } catch (error) {
       toast(`Could not read that file: ${error.message}`);
@@ -1454,6 +1523,27 @@ function wire() {
     state.recognizer?.reset();
     refreshCalibrationUI();
     toast(`Forgot your samples for ${labelToText(label)}`);
+  });
+  dom.calibDeleteCustom?.addEventListener("click", () => {
+    const label = dom.calibSelect.value;
+    const text = labelToText(label);
+    if (state.calibration.deleteCustomPhrase(label)) {
+      state.recognizer?.reset();
+      syncVocabularyUI();
+      toast(`Removed custom shortcut “${text}”`);
+    }
+  });
+  dom.customPhraseAdd?.addEventListener("click", () => {
+    addCustomShortcut(dom.customPhraseInput?.value || "");
+  });
+  dom.customPhraseInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addCustomShortcut(dom.customPhraseInput.value);
+    }
+  });
+  dom.shortcutPresets?.querySelectorAll(".preset-chip").forEach((chip) => {
+    chip.addEventListener("click", () => addCustomShortcut(chip.dataset.phrase));
   });
 
   dom.guideBtn.addEventListener("click", () => dom.guideDialog.showModal());
@@ -1585,6 +1675,7 @@ function init() {
 
   state.channel = new BroadcastChannel(CHANNEL);
   applySettingsToUI();
+  syncVocabularyUI();
   wire();
 
   loadAssets().catch((error) => {

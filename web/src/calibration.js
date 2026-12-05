@@ -14,10 +14,12 @@
  * exactly as the Python pipeline does with its pixel-space tuples.
  */
 
-import { landmarksToFeatures } from "./features.js?v=16";
+import { landmarksToFeatures } from "./features.js?v=17";
 
 const STORAGE_KEY = "signal.calibration.v2";
+const CUSTOM_STORAGE_KEY = "signal.custom_phrases.v1";
 const LEGACY_KEYS = ["signal.calibration.v1"];
+const CUSTOM_PREFIX = "CUSTOM_";
 const PRECISION = 3;
 
 /** Below this distance a recorded sample counts as "the same shape". */
@@ -35,6 +37,8 @@ export class Calibration {
   constructor() {
     /** @type {Map<string, {lm: number[][], h: string}[]>} */
     this.samples = new Map();
+    /** @type {Map<string, string>} custom label -> display phrase */
+    this.customPhrases = new Map();
     /** @type {Map<string, Float32Array[]>} derived, never persisted */
     this.features = new Map();
     /** @type {{labels: string[], mean: Float64Array, scale: Float64Array, W: Float64Array[], b: Float64Array, accuracy: number}|null} */
@@ -46,6 +50,15 @@ export class Calibration {
     try {
       // v1 stored feature vectors, which cannot be turned back into landmarks.
       for (const key of LEGACY_KEYS) localStorage.removeItem(key);
+
+      const rawCustom = localStorage.getItem(CUSTOM_STORAGE_KEY);
+      if (rawCustom) {
+        for (const [label, text] of Object.entries(JSON.parse(rawCustom))) {
+          if (typeof label === "string" && typeof text === "string" && text.trim()) {
+            this.customPhrases.set(label, text.trim());
+          }
+        }
+      }
 
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
@@ -84,6 +97,72 @@ export class Calibration {
       // Quota exceeded is realistic at 40 samples across many labels.
       return false;
     }
+  }
+
+  #saveCustomPhrases() {
+    try {
+      localStorage.setItem(
+        CUSTOM_STORAGE_KEY,
+        JSON.stringify(Object.fromEntries(this.customPhrases)),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  isCustom(label) {
+    return Boolean(label && this.customPhrases.has(label));
+  }
+
+  customLabels() {
+    return [...this.customPhrases.keys()];
+  }
+
+  get displayNames() {
+    return Object.fromEntries(this.customPhrases);
+  }
+
+  /**
+   * Register a custom phrase shortcut (e.g. "Can you hear me?") and return
+   * `{ label, text, created }`. Reuses an existing custom label if identical text exists.
+   */
+  createCustomPhrase(text) {
+    const clean = String(text || "").trim().replace(/\s+/g, " ");
+    if (!clean) return null;
+
+    for (const [existingLabel, existingText] of this.customPhrases) {
+      if (existingText.toLowerCase() === clean.toLowerCase()) {
+        return { label: existingLabel, text: existingText, created: false };
+      }
+    }
+
+    const baseSlug = clean
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 28) || "SHORTCUT";
+    let label = `${CUSTOM_PREFIX}${baseSlug}`;
+    let suffix = 2;
+    while (this.customPhrases.has(label)) {
+      label = `${CUSTOM_PREFIX}${baseSlug.slice(0, 24)}_${suffix}`;
+      suffix += 1;
+    }
+
+    this.customPhrases.set(label, clean);
+    this.#saveCustomPhrases();
+    return { label, text: clean, created: true };
+  }
+
+  deleteCustomPhrase(label) {
+    if (!label || !this.customPhrases.has(label)) return false;
+    this.customPhrases.delete(label);
+    this.samples.delete(label);
+    this.features.delete(label);
+    this.#fitNeuralHead();
+    this.#saveCustomPhrases();
+    this.#save();
+    return true;
   }
 
   /**
@@ -373,10 +452,11 @@ export class Calibration {
   toJSONL() {
     const lines = [];
     for (const [label, rows] of this.samples) {
+      const displayText = this.customPhrases.get(label);
       for (const row of rows) {
-        lines.push(
-          JSON.stringify({ label, handedness: row.h, landmarks: row.lm }),
-        );
+        const entry = { label, handedness: row.h, landmarks: row.lm };
+        if (displayText) entry.display_text = displayText;
+        lines.push(JSON.stringify(entry));
       }
     }
     return lines.join("\n") + (lines.length ? "\n" : "");
@@ -385,6 +465,7 @@ export class Calibration {
   /** Merge samples from an exported JSONL file. */
   fromJSONL(text) {
     let added = 0;
+    let customUpdated = false;
     for (const line of text.split("\n")) {
       const trimmed = line.trim();
       if (!trimmed) continue;
@@ -392,6 +473,15 @@ export class Calibration {
         const record = JSON.parse(trimmed);
         const lm = record.landmarks;
         if (!Array.isArray(lm) || lm.length !== 21 || !record.label) continue;
+        if (record.label.startsWith(CUSTOM_PREFIX)) {
+          const phrase = typeof record.display_text === "string" && record.display_text.trim()
+            ? record.display_text.trim()
+            : record.label.slice(CUSTOM_PREFIX.length).replace(/_/g, " ");
+          if (phrase && !this.customPhrases.has(record.label)) {
+            this.customPhrases.set(record.label, phrase);
+            customUpdated = true;
+          }
+        }
         const rows = this.samples.get(record.label) || [];
         if (rows.length >= MAX_SAMPLES) continue;
         rows.push({
@@ -406,6 +496,7 @@ export class Calibration {
     }
     for (const label of this.samples.keys()) this.#rebuild(label);
     this.#fitNeuralHead();
+    if (customUpdated) this.#saveCustomPhrases();
     this.#save();
     return added;
   }
