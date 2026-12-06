@@ -18,7 +18,7 @@ SEQUENCE_MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "seque
 WINDOW_SECONDS = 0.85
 MIN_FRAMES = 6
 NUM_STEPS = 8
-FEATURES_PER_STEP = 12
+FEATURES_PER_STEP = 16
 SEQUENCE_FEATURE_LENGTH = NUM_STEPS * FEATURES_PER_STEP
 COOLDOWN_SECONDS = 0.95
 MIN_CONFIDENCE = 0.78
@@ -36,12 +36,17 @@ class SequenceFrame:
     wy: float
     palm: float
     states: list[str]
+    two_hands: bool = False
+    dx2: float = 0.0
+    dy2: float = 0.0
+    tip_dist: float = 0.0
 
 
 def frames_to_sequence_features(frames: list[SequenceFrame]) -> np.ndarray:
     """
-    Uniformly resample a variable-length landmark sequence into NUM_STEPS x 12
-    kinematic features (length 96). Must stay byte-for-byte compatible with web/src/sequence.js.
+    Uniformly resample a variable-length landmark sequence into NUM_STEPS x 16
+    1-hand + 2-hand relational kinematic features (length 128).
+    Must stay byte-for-byte compatible with web/src/sequence.js.
     """
     n = len(frames)
     if n < 2:
@@ -67,6 +72,11 @@ def frames_to_sequence_features(frames: list[SequenceFrame]) -> np.ndarray:
         out[base + 9] = 1.0 if f.states[3] == "extended" else 0.0
         out[base + 10] = 1.0 if f.states[4] == "extended" else 0.0
         out[base + 11] = min(1.5, max(0.0, (f.t - f0.t) / WINDOW_SECONDS))
+        if f.two_hands:
+            out[base + 12] = 1.0
+            out[base + 13] = f.dx2 / palm0
+            out[base + 14] = f.dy2 / palm0
+            out[base + 15] = min(4.0, max(0.0, f.tip_dist / palm0))
 
     return out
 
@@ -118,6 +128,7 @@ class SequenceGestureClassifier:
         landmarks: list[tuple] | None,
         handedness: str,
         now: float | None = None,
+        secondary_landmarks: list[tuple] | None = None,
     ) -> tuple[str, float] | None:
         if now is None:
             now = time.monotonic()
@@ -135,6 +146,17 @@ class SequenceGestureClassifier:
         index_tip = landmarks[INDEX_TIP]
         pinky_tip = landmarks[PINKY_TIP]
 
+        two_hands = bool(secondary_landmarks and len(secondary_landmarks) >= 21)
+        dx2 = 0.0
+        dy2 = 0.0
+        tip_dist = 0.0
+        if two_hands:
+            w2 = secondary_landmarks[WRIST]
+            i2 = secondary_landmarks[INDEX_TIP]
+            dx2 = float(w2[0]) - float(wrist[0])
+            dy2 = float(w2[1]) - float(wrist[1])
+            tip_dist = float(np.hypot(float(i2[0]) - float(index_tip[0]), float(i2[1]) - float(index_tip[1])))
+
         self.frames.append(
             SequenceFrame(
                 t=now,
@@ -146,6 +168,10 @@ class SequenceGestureClassifier:
                 wy=float(wrist[1]),
                 palm=float(palm),
                 states=states,
+                two_hands=two_hands,
+                dx2=dx2,
+                dy2=dy2,
+                tip_dist=tip_dist,
             )
         )
 

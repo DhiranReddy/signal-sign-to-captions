@@ -56,6 +56,7 @@ def _animate_pose(
     rng: np.random.Generator,
     noise_px: float = 1.5,
     override_states: list[str] | None = None,
+    two_hand_rel: list[tuple[float, float, float]] | None = None,
 ) -> list[SequenceFrame]:
     palm = palm_size(pose)
     base_states = override_states or get_detailed_finger_states(pose, handedness)
@@ -71,6 +72,15 @@ def _animate_pose(
         iy = pose[INDEX_TIP][1] + dy + float(rng.normal(0.0, noise_px))
         px = pose[PINKY_TIP][0] + dx + float(rng.normal(0.0, noise_px))
         py = pose[PINKY_TIP][1] + dy + float(rng.normal(0.0, noise_px))
+        two_hands = two_hand_rel is not None
+        dx2 = 0.0
+        dy2 = 0.0
+        tip_dist = 0.0
+        if two_hands:
+            rdx2, rdy2, rtip = two_hand_rel[i]
+            dx2 = rdx2 + float(rng.normal(0.0, noise_px))
+            dy2 = rdy2 + float(rng.normal(0.0, noise_px))
+            tip_dist = max(0.0, rtip + float(rng.normal(0.0, noise_px)))
         frames.append(
             SequenceFrame(
                 t=t,
@@ -82,6 +92,10 @@ def _animate_pose(
                 wy=wy,
                 palm=palm,
                 states=list(base_states),
+                two_hands=two_hands,
+                dx2=dx2,
+                dy2=dy2,
+                tip_dist=tip_dist,
             )
         )
     return frames
@@ -181,9 +195,98 @@ def build_sequence_dataset(seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
         X_rows.append(frames_to_sequence_features(clip))
         y_rows.append("WAVE_HELLO")
 
-    # 4. STATIC negative examples: stationary holds + slight drift across all poses, plus non-motion drifts of I/1/B
-    for i in range(n_per_class * 2):
-        mode = i % 4
+    # 4. GOODBYE trajectories (open palm nodding vertically up-down >= 1.1 cycles, minimal X sweep)
+    for k_bye in range(n_per_class):
+        pose, handedness = wave_poses[int(rng.integers(0, len(wave_poses)))]
+        palm = palm_size(pose)
+        n_steps = int(rng.integers(6, 15))
+        duration = float(rng.uniform(0.30, 0.84))
+        amp_y = palm * float(rng.uniform(0.35, 0.85))
+        cycles = float(rng.uniform(1.1, 2.1))
+        phase = float(rng.uniform(0, 2 * np.pi))
+
+        offsets = []
+        for k in range(n_steps):
+            u = k / (n_steps - 1)
+            dx = amp_y * 0.08 * np.cos(2 * np.pi * cycles * u)
+            dy = amp_y * np.sin(2 * np.pi * cycles * u + phase)
+            offsets.append((float(dx), float(dy)))
+
+        thumb_state = "extended" if (k_bye % 3 != 0) else "curled"
+        states = [thumb_state, "extended", "extended", "extended", "extended"]
+        clip = _animate_pose(pose, handedness, offsets, duration, rng, override_states=states)
+        X_rows.append(frames_to_sequence_features(clip))
+        y_rows.append("GOODBYE")
+
+    # 5. STOP trajectories (2-hand ASL: dominant flat hand chops down onto stationary lower palm)
+    for _ in range(n_per_class):
+        pose, handedness = wave_poses[int(rng.integers(0, len(wave_poses)))]
+        palm = palm_size(pose)
+        n_steps = int(rng.integers(6, 15))
+        duration = float(rng.uniform(0.28, 0.82))
+        start_gap_y = palm * float(rng.uniform(1.05, 1.95))
+        end_gap_y = palm * float(rng.uniform(0.08, 0.35))
+        base_x = palm * float(rng.uniform(-0.35, 0.35))
+
+        offsets = []
+        two_rel = []
+        for k in range(n_steps):
+            u = k / (n_steps - 1)
+            ease = min(1.0, u * 1.25)
+            drop_y = (start_gap_y - end_gap_y) * ease
+            cur_gap_y = start_gap_y - drop_y
+            offsets.append((float(base_x * 0.1 * ease), float(drop_y)))
+            tip_d = abs(cur_gap_y) * 0.72 + palm * 0.18
+            two_rel.append((float(base_x), float(cur_gap_y), float(tip_d)))
+
+        states = ["curled", "extended", "extended", "extended", "extended"]
+        clip = _animate_pose(
+            pose, handedness, offsets, duration, rng,
+            override_states=states, two_hand_rel=two_rel,
+        )
+        X_rows.append(frames_to_sequence_features(clip))
+        y_rows.append("STOP")
+
+    # 6. MORE trajectories (2-hand ASL: both hands move horizontally inward to tap together)
+    more_poses = poses.get("O", []) or poses.get("E", []) or all_poses
+    for m_idx in range(n_per_class):
+        pose, handedness = more_poses[int(rng.integers(0, len(more_poses)))]
+        palm = palm_size(pose)
+        n_steps = int(rng.integers(6, 15))
+        duration = float(rng.uniform(0.28, 0.82))
+        side = -1.0 if m_idx % 2 == 0 else 1.0
+        start_sep = palm * float(rng.uniform(1.3, 2.6))
+        end_sep = palm * float(rng.uniform(0.15, 0.52))
+        tip_scale = float(rng.uniform(0.52, 1.05))
+        double_tap = (m_idx % 3 == 0)
+
+        offsets = []
+        two_rel = []
+        for k in range(n_steps):
+            u = k / (n_steps - 1)
+            if double_tap:
+                conv = 1.0 - abs(np.cos(u * np.pi * 1.5)) * 0.55 if u > 0.35 else (u / 0.35)
+                conv = min(1.0, max(0.0, conv))
+            else:
+                conv = min(1.0, u * 1.15)
+            sep_x = start_sep - (start_sep - end_sep) * conv
+            # Both hands move symmetrically inward toward center (when side=+1, hand1 moves +X right)
+            dx1 = side * (start_sep - sep_x) * 0.5
+            offsets.append((float(dx1), 0.0))
+            two_rel.append((float(side * sep_x), float(palm * rng.uniform(-0.14, 0.14)), float(sep_x * tip_scale)))
+
+        states = ["curled", "curled", "curled", "curled", "curled"]
+        clip = _animate_pose(
+            pose, handedness, offsets, duration, rng,
+            override_states=states, two_hand_rel=two_rel,
+        )
+        X_rows.append(frames_to_sequence_features(clip))
+        y_rows.append("MORE")
+
+    # 7. STATIC negative examples: 1-hand & 2-hand stationary holds + monotonic raise/drift (no wave/chop/tap)
+    for i in range(n_per_class * 3):
+        mode = i % 6
+        two_rel = None
         if mode == 0:
             pose, handedness = i_poses[int(rng.integers(0, len(i_poses)))]
             states = ["curled", "curled", "curled", "curled", "extended"]
@@ -193,6 +296,31 @@ def build_sequence_dataset(seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
         elif mode == 2:
             pose, handedness = wave_poses[int(rng.integers(0, len(wave_poses)))]
             states = ["extended", "extended", "extended", "extended", "extended"]
+        elif mode == 3:
+            # 1-hand monotonic vertical entrance/exit drift (must NOT fire GOODBYE!)
+            pose, handedness = wave_poses[int(rng.integers(0, len(wave_poses)))]
+            states = ["extended", "extended", "extended", "extended", "extended"]
+        elif mode == 4:
+            # 2-hand stationary hold at various resting distances (must NOT fire STOP or MORE!)
+            pose, handedness = all_poses[int(rng.integers(0, len(all_poses)))]
+            states = None
+            palm = palm_size(pose)
+            n_steps = int(rng.integers(6, 15))
+            duration = float(rng.uniform(0.25, 0.84))
+            base_dx2 = palm * float(rng.uniform(-2.6, 2.6))
+            base_dy2 = palm * float(rng.uniform(-1.5, 1.8))
+            base_tip = float(np.hypot(base_dx2, base_dy2) * 0.85)
+            drift_x = palm * float(rng.uniform(-0.10, 0.10))
+            drift_y = palm * float(rng.uniform(-0.10, 0.10))
+            offsets = [(drift_x * (k / (n_steps - 1)), drift_y * (k / (n_steps - 1))) for k in range(n_steps)]
+            two_rel = [(base_dx2, base_dy2, base_tip) for _ in range(n_steps)]
+            clip = _animate_pose(
+                pose, handedness, offsets, duration, rng,
+                noise_px=2.5, override_states=states, two_hand_rel=two_rel,
+            )
+            X_rows.append(frames_to_sequence_features(clip))
+            y_rows.append("STATIC")
+            continue
         else:
             pose, handedness = all_poses[int(rng.integers(0, len(all_poses)))]
             states = None
@@ -200,8 +328,12 @@ def build_sequence_dataset(seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
         palm = palm_size(pose)
         n_steps = int(rng.integers(6, 15))
         duration = float(rng.uniform(0.25, 0.84))
-        drift_x = palm * float(rng.uniform(-0.14, 0.14))
-        drift_y = palm * float(rng.uniform(-0.14, 0.14))
+        if mode == 3:
+            drift_x = palm * float(rng.uniform(-0.18, 0.18))
+            drift_y = palm * float(rng.uniform(-0.85, 0.85))
+        else:
+            drift_x = palm * float(rng.uniform(-0.14, 0.14))
+            drift_y = palm * float(rng.uniform(-0.14, 0.14))
         offsets = [
             (drift_x * (k / (n_steps - 1)), drift_y * (k / (n_steps - 1)))
             for k in range(n_steps)
@@ -225,7 +357,7 @@ def main() -> int:
     clf = make_pipeline(
         StandardScaler(),
         MLPClassifier(
-            hidden_layer_sizes=(64, 32),
+            hidden_layer_sizes=(80, 40),
             activation="relu",
             max_iter=600,
             random_state=42,
@@ -242,7 +374,7 @@ def main() -> int:
         "test_accuracy": acc,
         "cv_accuracy_mean": float(cv.mean()),
         "cv_accuracy_std": float(cv.std()),
-        "architecture": "96 -> 64 (ReLU) -> 32 (ReLU) -> 4 (Softmax)",
+        "architecture": f"128 -> 80 (ReLU) -> 40 (ReLU) -> {len(encoder.classes_)} (Softmax)",
     }
 
     save_model(SEQUENCE_MODEL_PATH, clf, [str(c) for c in encoder.classes_], metadata)

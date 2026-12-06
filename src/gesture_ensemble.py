@@ -50,6 +50,7 @@ class EnsembleGestureRecognizer:
         frame_bgr: np.ndarray | None,
         mode: str = MODE_ALL,
         now: float | None = None,
+        secondary_landmarks: list[tuple] | None = None,
     ) -> tuple[str | None, str, float]:
         """
         Returns (gesture_id, category, confidence).
@@ -62,7 +63,7 @@ class EnsembleGestureRecognizer:
             return None, "none", 0.0
 
         dynamic = (
-            self._sequence.update(landmarks, handedness, now=now)
+            self._sequence.update(landmarks, handedness, now=now, secondary_landmarks=secondary_landmarks)
             if self._sequence.ready
             else self._motion.update(landmarks, handedness, now=now)
         )

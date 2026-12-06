@@ -54,6 +54,7 @@ export const PHRASE_SHAPES = {
   YES: "Thumb up, fingers closed — a thumbs-up",
   NO: "Thumb down, fingers closed — a thumbs-down",
   HELLO: "Open hand held up, fingers spread — a wave",
+  GOODBYE: "Open hand nodding up and down repeatedly — dynamic motion",
   PLEASE: "Open hand held up with the fingers together",
   THANK_YOU: "Flat hand, fingers together, moving out from the chin",
   HELP: "Index and pinky out, thumb closed — horns",
@@ -62,6 +63,8 @@ export const PHRASE_SHAPES = {
   YOU: "Index finger pointing sideways, at the person you mean",
   WATER: "Three fingers up with the thumb out — a W for water",
   FOOD: "Fingertips gathered to a point, as if lifting food",
+  STOP: "Flat hand chopping downward onto open lower palm — 2-hand motion",
+  MORE: "Both gathered hands tapping together horizontally — 2-hand motion",
 };
 
 /** Why each phrase gesture is the shape it is, shown in the guide. */
@@ -69,6 +72,7 @@ export const PHRASE_REASONS = {
   YES: "The universal thumbs-up. No letter or digit uses it, so it reads in any mode.",
   NO: "The same hand rotated down — the opposite sign for the opposite word, and equally unambiguous.",
   HELLO: "An open hand mid-wave. Fingers spread is hello; together is please.",
+  GOODBYE: "Recognized by the Temporal Sequence NN from vertical up-and-down palm nods.",
   PLEASE: "An open hand held flat and still, the way you hold it out to ask.",
   THANK_YOU: "The ASL sign: a flat hand leaving the chin, so it points sideways.",
   HELP: "Horns — two fingers up like a distress signal. Shares a shape with C, so use Words mode if C keeps winning.",
@@ -77,11 +81,15 @@ export const PHRASE_REASONS = {
   YOU: "Pointing at the person. Sideways, so it is not confused with the number one.",
   WATER: "A W for water, with the thumb out so it is not the letter W.",
   FOOD: "Fingertips pinched as if lifting food to your mouth.",
+  STOP: "Two-hand ASL Stop: the Sequence NN tracks your dominant palm dropping onto your open base palm.",
+  MORE: "Two-hand ASL More: the Sequence NN tracks both hands converging inward to meet in the center.",
 };
 
 
 /** Letters whose true ASL form requires movement the static model cannot see. */
 export const MOTION_LETTERS = new Set(["J", "Z"]);
+export const DYNAMIC_SIGNS = new Set(["J", "Z", "HELLO", "GOODBYE", "STOP", "MORE"]);
+export const TWO_HAND_SIGNS = new Set(["STOP", "MORE"]);
 
 /** Phrase shapes a letter or digit also wants; these need Words or Letters mode. */
 export const CONFUSABLE = new Set([
@@ -100,8 +108,8 @@ export function shapeFor(label) {
 export const VOCABULARY = [
   ...Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)),
   ...Array.from({ length: 10 }, (_, i) => String(i)),
-  "HELLO", "YES", "NO", "PLEASE", "THANK_YOU", "HELP",
-  "LOVE", "OK", "WATER", "FOOD", "YOU",
+  "HELLO", "GOODBYE", "YES", "NO", "PLEASE", "THANK_YOU", "HELP",
+  "LOVE", "OK", "WATER", "FOOD", "YOU", "STOP", "MORE",
 ];
 
 export function groupLabels(labels) {

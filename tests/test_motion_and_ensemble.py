@@ -108,3 +108,38 @@ def test_python_sequence_neural_network():
         if res:
             hit_z = res
     assert hit_z is not None and hit_z[0] == "Z"
+
+    # Two-hand stationary hands must NOT trigger STOP or MORE
+    second_static = [(x + 190.0, y + 40.0, z) for x, y, z in OPEN_PALM]
+    for i in range(8):
+        assert seq.update(OPEN_PALM, "Left", now=6.0 + i * 0.06, secondary_landmarks=second_static) is None
+
+    # Two-hand STOP: dominant open hand chops down onto lower palm
+    seq.reset()
+    hit_stop = None
+    for i in range(8):
+        u = i / 7.0
+        dy_drop = u * 110.0
+        primary = [(x, y + dy_drop, z) for x, y, z in OPEN_PALM]
+        secondary = [(x, y + 135.0, z) for x, y, z in OPEN_PALM]
+        res = seq.update(primary, "Left", now=8.0 + i * 0.06, secondary_landmarks=secondary)
+        if res:
+            hit_stop = res
+    assert hit_stop is not None and hit_stop[0] == "STOP"
+
+    # Two-hand MORE: gathered fists/hands converge laterally to tap together
+    seq.reset()
+    fist = list(OPEN_PALM)
+    for tip, pip in ((4, 2), (8, 6), (12, 10), (16, 14), (20, 18)):
+        px, py, pz = fist[pip]
+        fist[tip] = (px, py + 26.0, pz)
+    hit_more = None
+    for i in range(8):
+        u = i / 7.0
+        half_sep = 110.0 * (1.0 - u * 0.85)
+        primary = [(x - half_sep, y, z) for x, y, z in fist]
+        secondary = [(x + half_sep, y, z) for x, y, z in fist]
+        res = seq.update(primary, "Left", now=10.0 + i * 0.06, secondary_landmarks=secondary)
+        if res:
+            hit_more = res
+    assert hit_more is not None and hit_more[0] == "MORE"

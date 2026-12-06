@@ -95,3 +95,64 @@ test("trained SequenceClassifier predicts HELLO from wave motion", () => {
   assert.equal(hit.label, "HELLO");
   assert.equal(hit.source, "sequence-nn");
 });
+
+test("trained SequenceClassifier rejects stationary two-hand poses", () => {
+  const seq = new SequenceClassifier(SPEC);
+  const primary = toPts(makeOpenPalm());
+  const secondary = toPts(makeOpenPalm().map(([x, y]) => [x + 190, y + 40]));
+  for (let i = 0; i < 10; i += 1) {
+    assert.equal(seq.update(primary, "Left", 4000 + i * 50, secondary), null);
+  }
+});
+
+test("trained SequenceClassifier predicts 2-hand STOP", () => {
+  const seq = new SequenceClassifier(SPEC);
+  let hit = null;
+  for (let i = 0; i < 8; i += 1) {
+    const u = i / 7;
+    const dyDrop = u * 110;
+    const primary = toPts(makeOpenPalm().map(([x, y]) => [x, y + dyDrop]));
+    const secondary = toPts(makeOpenPalm().map(([x, y]) => [x, y + 135]));
+    const r = seq.update(primary, "Left", 6000 + i * 60, secondary);
+    if (r) hit = r;
+  }
+  assert.ok(hit);
+  assert.equal(hit.label, "STOP");
+  assert.equal(hit.source, "sequence-nn");
+  assert.equal(hit.twoHands, true);
+});
+
+test("trained SequenceClassifier predicts 2-hand MORE", () => {
+  const seq = new SequenceClassifier(SPEC);
+  const curled = BASE.map((p) => [...p]);
+  curled[19] = [554, 366];
+  curled[20] = [560, 392];
+  let hit = null;
+  for (let i = 0; i < 8; i += 1) {
+    const u = i / 7;
+    const halfSep = 110 * (1 - u * 0.85);
+    const primary = toPts(curled.map(([x, y]) => [x - halfSep, y]));
+    const secondary = toPts(curled.map(([x, y]) => [x + halfSep, y]));
+    const r = seq.update(primary, "Left", 8000 + i * 60, secondary);
+    if (r) hit = r;
+  }
+  assert.ok(hit);
+  assert.equal(hit.label, "MORE");
+  assert.equal(hit.source, "sequence-nn");
+  assert.equal(hit.twoHands, true);
+});
+
+test("trained SequenceClassifier predicts vertical GOODBYE wave", () => {
+  const seq = new SequenceClassifier(SPEC);
+  let hit = null;
+  for (let i = 0; i < 10; i += 1) {
+    const u = i / 9;
+    const dy = Math.sin(u * Math.PI * 3.0) * 65;
+    const hand = toPts(makeOpenPalm().map(([x, y]) => [x, y + dy]));
+    const r = seq.update(hand, "Left", 10000 + i * 55);
+    if (r) hit = r;
+  }
+  assert.ok(hit);
+  assert.equal(hit.label, "GOODBYE");
+  assert.equal(hit.source, "sequence-nn");
+});

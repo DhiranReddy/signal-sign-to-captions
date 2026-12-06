@@ -1,10 +1,9 @@
 /**
- * Sliding-window Temporal Sequence Neural Network for dynamic gestures
- * (J, Z, WAVE_HELLO), mirroring src/sequence_model.py.
+ * Sliding-window Temporal Sequence Neural Network for 1-hand & 2-hand dynamic
+ * gestures (J, Z, WAVE_HELLO, GOODBYE, STOP, MORE), mirroring src/sequence_model.py.
  *
- * Uses a 96-feature (8 resampled frames x 12 kinematic features) dense MLP
- * (96 -> 64 ReLU -> 32 ReLU -> 4 Softmax) trained on biomechanical trajectories
- * and exported as public/model/sequence_mlp.json.
+ * Uses a 128-feature (8 resampled frames x 16 1-hand + 2-hand kinematic features)
+ * dense MLP trained on biomechanical trajectories and exported as public/model/sequence_mlp.json.
  */
 
 import {
@@ -13,13 +12,13 @@ import {
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=17";
-import { MotionTracker } from "./motion.js?v=17";
+} from "./geometry.js?v=18";
+import { MotionTracker } from "./motion.js?v=18";
 
 const WINDOW_MS = 850;
 const MIN_FRAMES = 6;
 const NUM_STEPS = 8;
-const FEATURES_PER_STEP = 12;
+const FEATURES_PER_STEP = 16;
 export const SEQUENCE_FEATURE_LENGTH = NUM_STEPS * FEATURES_PER_STEP;
 const COOLDOWN_MS = 950;
 const MIN_CONFIDENCE = 0.78;
@@ -62,7 +61,7 @@ function dense(input, layer) {
 }
 
 /**
- * Uniformly resample variable-length frames into NUM_STEPS x 12 kinematic features.
+ * Uniformly resample variable-length frames into NUM_STEPS x 16 kinematic features.
  * Matches frames_to_sequence_features() in src/sequence_model.py.
  */
 export function framesToSequenceFeatures(frames) {
@@ -89,6 +88,12 @@ export function framesToSequenceFeatures(frames) {
     out[base + 9] = f.states[3] === "extended" ? 1 : 0;
     out[base + 10] = f.states[4] === "extended" ? 1 : 0;
     out[base + 11] = Math.min(1.5, Math.max(0.0, (f.t - f0.t) / WINDOW_MS));
+    if (f.twoHands) {
+      out[base + 12] = 1.0;
+      out[base + 13] = (f.dx2 || 0) / palm0;
+      out[base + 14] = (f.dy2 || 0) / palm0;
+      out[base + 15] = Math.min(4.0, Math.max(0.0, (f.tipDist || 0) / palm0));
+    }
   }
   return out;
 }
@@ -167,7 +172,7 @@ export class SequenceClassifier {
     return { label, confidence };
   }
 
-  update(pixels, handedness, now = Date.now()) {
+  update(pixels, handedness, now = Date.now(), secondaryPixels = null) {
     if (!this.ready) {
       return this.fallback.update(pixels, handedness, now);
     }
@@ -185,6 +190,18 @@ export class SequenceClassifier {
     const indexTip = pixels[INDEX_TIP];
     const pinkyTip = pixels[PINKY_TIP];
 
+    const twoHands = Boolean(secondaryPixels && secondaryPixels.length >= 21);
+    let dx2 = 0;
+    let dy2 = 0;
+    let tipDist = 0;
+    if (twoHands) {
+      const w2 = secondaryPixels[WRIST];
+      const i2 = secondaryPixels[INDEX_TIP];
+      dx2 = w2.x - wrist.x;
+      dy2 = w2.y - wrist.y;
+      tipDist = Math.hypot(i2.x - indexTip.x, i2.y - indexTip.y);
+    }
+
     this.frames.push({
       t: now,
       ix: indexTip.x,
@@ -195,6 +212,10 @@ export class SequenceClassifier {
       wy: wrist.y,
       palm,
       states,
+      twoHands,
+      dx2,
+      dy2,
+      tipDist,
     });
 
     while (this.frames.length && now - this.frames[0].t > WINDOW_MS) {
@@ -210,8 +231,9 @@ export class SequenceClassifier {
     if (!label) return null;
 
     const mapped = label === "WAVE_HELLO" ? "HELLO" : label;
+    const usedTwoHands = this.frames.some((f) => f.twoHands);
     this.cooldownUntil = now + COOLDOWN_MS;
     this.frames.length = 0;
-    return { label: mapped, confidence, source: "sequence-nn" };
+    return { label: mapped, confidence, source: "sequence-nn", twoHands: usedTwoHands };
   }
 }

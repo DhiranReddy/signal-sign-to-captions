@@ -182,6 +182,10 @@ def main() -> int:
                 t_s = k * 0.08
                 dx = (s_idx % 3 - 1) * k * 8.0
                 dy = k * 6.0
+                two_hands = s_idx >= 20
+                dx2 = (180.0 - k * 18.0) if two_hands else 0.0
+                dy2 = (140.0 - k * 14.0) if (s_idx >= 30) else 0.0
+                tip_dist = max(15.0, abs(dx2) + abs(dy2)) * 0.65 if two_hands else 0.0
                 frames_py.append(
                     SequenceFrame(
                         t=t_s,
@@ -193,6 +197,10 @@ def main() -> int:
                         wy=base_hand[0][1] + dy,
                         palm=100.0,
                         states=["curled", "extended" if s_idx % 2 == 0 else "curled", "curled", "curled", "extended" if s_idx % 2 else "curled"],
+                        two_hands=two_hands,
+                        dx2=dx2,
+                        dy2=dy2,
+                        tip_dist=tip_dist,
                     )
                 )
                 frames_js.append(
@@ -206,6 +214,10 @@ def main() -> int:
                         "wy": frames_py[-1].wy,
                         "palm": 100.0,
                         "states": frames_py[-1].states,
+                        "twoHands": two_hands,
+                        "dx2": dx2,
+                        "dy2": dy2,
+                        "tipDist": tip_dist,
                     }
                 )
             seq_cases.append(frames_js)

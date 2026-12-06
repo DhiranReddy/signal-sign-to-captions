@@ -45,6 +45,7 @@ PHRASE_LABELS: dict[str, str] = {
     "FINE": "I'm fine",
     "HELP": "Help",
     "STOP": "Stop",
+    "MORE": "More",
     "WAIT": "Wait",
     "COME": "Come here",
     "GO": "Go",

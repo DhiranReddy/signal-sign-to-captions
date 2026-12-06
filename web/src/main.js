@@ -15,17 +15,17 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=17";
-import { SpellCorrector, WordProcessor } from "./words.js?v=17";
-import { Speaker } from "./speech.js?v=17";
+} from "./classifier.js?v=18";
+import { SpellCorrector, WordProcessor } from "./words.js?v=18";
+import { Speaker } from "./speech.js?v=18";
 import {
-  groupLabels, shapeFor, MOTION_LETTERS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
-} from "./guide.js?v=17";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=17";
-import { Calibration, MIN_SAMPLES } from "./calibration.js?v=17";
-import { Recognizer } from "./recognizer.js?v=17";
-import { SequenceClassifier } from "./sequence.js?v=17";
-import { sfx } from "./audio.js?v=17";
+  groupLabels, shapeFor, MOTION_LETTERS, DYNAMIC_SIGNS, TWO_HAND_SIGNS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
+} from "./guide.js?v=18";
+import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=18";
+import { Calibration, MIN_SAMPLES } from "./calibration.js?v=18";
+import { Recognizer } from "./recognizer.js?v=18";
+import { SequenceClassifier } from "./sequence.js?v=18";
+import { sfx } from "./audio.js?v=18";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -73,7 +73,7 @@ const HAND_CONNECTIONS = [
 ];
 
 /** Bump when the exported model changes, so browsers refetch it. */
-const ASSET_VERSION = "2";
+const ASSET_VERSION = "3";
 const CHANNEL = "signal-captions";
 const HOLD_CIRCUMFERENCE = 128.8;
 const STORAGE_KEY = "signal.settings.v1";
@@ -299,7 +299,8 @@ function buildGuide(labels) {
       label,
       text: labelToText(label),
       shape: shapeFor(label) || (state.calibration.isCustom(label) ? "Custom call shortcut — personalized hand pose" : null),
-      motion: MOTION_LETTERS.has(label),
+      motion: MOTION_LETTERS.has(label) || DYNAMIC_SIGNS.has(label),
+      twoHands: TWO_HAND_SIGNS.has(label),
       confusable: CONFUSABLE.has(label),
       reason: PHRASE_REASONS[label] || null,
     })),
@@ -336,6 +337,9 @@ function guideRow(item) {
   const desc = document.createElement("span");
   desc.className = "guide-desc";
   desc.textContent = item.shape || item.text;
+  if (item.twoHands) {
+    desc.append(flagEl("2-hand", "Uses both hands moving together — tracked by the Sequence NN."));
+  }
   if (item.motion) {
     desc.append(flagEl("motion", "Needs movement — held still it reads as another sign."));
   }
@@ -680,9 +684,11 @@ function drawSkeleton(ctx, landmarks, w, h, isPrimary = true) {
   ctx.restore();
 }
 
-function selectPrimaryHand(result) {
+function selectHands(result) {
   const hands = result.landmarks || [];
-  if (!hands.length) return { idx: -1, landmarks: null, handedness: "Right", count: 0 };
+  if (!hands.length) {
+    return { idx: -1, secondIdx: -1, landmarks: null, secondaryLandmarks: null, handedness: "Right", count: 0 };
+  }
   let bestIdx = 0;
   let bestSpan = -1;
   for (let i = 0; i < hands.length; i += 1) {
@@ -693,9 +699,22 @@ function selectPrimaryHand(result) {
       bestIdx = i;
     }
   }
+  let secondIdx = -1;
+  let secondSpan = -1;
+  for (let i = 0; i < hands.length; i += 1) {
+    if (i === bestIdx) continue;
+    const lm = hands[i];
+    const span = Math.hypot(lm[9].x - lm[0].x, lm[9].y - lm[0].y);
+    if (span > secondSpan) {
+      secondSpan = span;
+      secondIdx = i;
+    }
+  }
   return {
     idx: bestIdx,
+    secondIdx,
     landmarks: hands[bestIdx],
+    secondaryLandmarks: secondIdx >= 0 ? hands[secondIdx] : null,
     handedness: result.handednesses?.[bestIdx]?.[0]?.categoryName || "Right",
     count: hands.length,
   };
@@ -716,8 +735,11 @@ function loop() {
     dom.fpsPill.textContent = `${state.frameTimes.length} fps`;
 
     const result = state.landmarker.detectForVideo(video, now);
-    const { idx, landmarks, handedness, count } = selectPrimaryHand(result);
-    if (dom.handsPill) dom.handsPill.hidden = count < 2;
+    const { idx, landmarks, secondaryLandmarks, handedness, count } = selectHands(result);
+    if (dom.handsPill) {
+      dom.handsPill.hidden = count < 2;
+      if (count >= 2) dom.handsPill.textContent = "2 hands active";
+    }
 
     checkHandFraming(landmarks);
 
@@ -729,7 +751,7 @@ function loop() {
       });
     }
 
-    step(landmarks, handedness, now);
+    step(landmarks, handedness, now, secondaryLandmarks);
   }
 
   requestAnimationFrame(loop);
@@ -740,14 +762,15 @@ function loop() {
  * written, then the same gesture is suppressed for a cooldown so a resting hand
  * does not repeat it.
  */
-function step(landmarks, handedness, now) {
+function step(landmarks, handedness, now, secondaryLandmarks = null) {
   const { recognizer, words } = state;
-  const { label, confidence, category, source, runnerUp } = recognizer.recognize(
+  const { label, confidence, category, source, twoHands, runnerUp } = recognizer.recognize(
     landmarks,
     handedness,
     dom.overlay.width,
     dom.overlay.height,
     now,
+    secondaryLandmarks,
   );
 
   if (landmarks && state.recording) {
@@ -799,7 +822,7 @@ function step(landmarks, handedness, now) {
   const SOURCE_NAMES = {
     you: state.calibration.mode === "softmax-nn" ? "Personal NN" : "Your calibration",
     model: "Neural MLP",
-    "sequence-nn": "Sequence NN",
+    "sequence-nn": twoHands ? "2-Hand Sequence NN" : "Sequence NN",
     motion: "Motion tracker",
     rules: "Shape rules",
   };

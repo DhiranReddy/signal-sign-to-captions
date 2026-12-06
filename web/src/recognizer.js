@@ -16,9 +16,9 @@
  * live video — so the model stays switchable rather than assumed correct.
  */
 
-import { landmarksToFeatures } from "./features.js?v=17";
-import { SequenceClassifier } from "./sequence.js?v=17";
-import { classifyByRules } from "./rules.js?v=17";
+import { landmarksToFeatures } from "./features.js?v=18";
+import { SequenceClassifier } from "./sequence.js?v=18";
+import { classifyByRules } from "./rules.js?v=18";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;
@@ -79,7 +79,7 @@ export class Recognizer {
    * @returns {{label: string|null, confidence: number, category: string,
    *            source: "you"|"rules"|"model"|null}}
    */
-  recognize(landmarks, handedness, width, height, now = Date.now()) {
+  recognize(landmarks, handedness, width, height, now = Date.now(), secondaryLandmarks = null) {
     if (!landmarks) {
       this.reset();
       return { label: null, confidence: 0, category: "none", source: null, runnerUp: null };
@@ -87,7 +87,10 @@ export class Recognizer {
 
     if (this.motion) {
       const pixels = landmarks.map((p) => ({ x: p.x * width, y: p.y * height }));
-      const dynamic = this.motion.update(pixels, handedness, now);
+      const secondaryPixels = secondaryLandmarks
+        ? secondaryLandmarks.map((p) => ({ x: p.x * width, y: p.y * height }))
+        : null;
+      const dynamic = this.motion.update(pixels, handedness, now, secondaryPixels);
       if (dynamic && this.#allowed(dynamic.label)) {
         // Motion/sequence gestures fire cleanly after a brief trajectory (e.g. I -> J),
         // so return directly without letting preceding static frames outvote them.
@@ -97,6 +100,7 @@ export class Recognizer {
           confidence: dynamic.confidence,
           category: categoryFor(dynamic.label),
           source: dynamic.source || "motion",
+          twoHands: Boolean(dynamic.twoHands),
           runnerUp: null,
         };
       }
