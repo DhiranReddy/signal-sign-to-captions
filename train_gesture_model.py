@@ -178,6 +178,21 @@ def main() -> None:
                 "Consider shipping that instead, or revisit the architecture."
             )
 
+    weakest = metadata.get("weakest_classes") or []
+    if weakest:
+        weak_str = ", ".join(
+            f"{w['label']} (F1 {w['f1']:.1%}, R {w['recall']:.1%}, n={w['support']})"
+            for w in weakest
+        )
+        print(f"Weakest classes   : {weak_str}")
+    confusions = metadata.get("top_confusions") or []
+    if confusions:
+        conf_str = ", ".join(
+            f"{c['true']}->{c['predicted']} ({c['count']})"
+            for c in confusions[:4]
+        )
+        print(f"Top confusions    : {conf_str}")
+
     if args.show_report:
         report = metadata.get("classification_report", {})
         print(json.dumps(report, indent=2, sort_keys=True))

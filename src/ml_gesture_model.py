@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from sklearn.metrics import classification_report
+from sklearn.metrics import classification_report, confusion_matrix
 from sklearn.model_selection import cross_val_score, train_test_split
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
@@ -95,6 +95,59 @@ def _build_classifier(random_state: int = 42):
     )
 
 
+def summarize_weak_classes(
+    class_report: dict[str, Any] | None,
+    *,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Return per-class metrics sorted ascending by held-out F1 score."""
+    if not class_report:
+        return []
+    rows: list[dict[str, Any]] = []
+    for label, entry in class_report.items():
+        if label in {"accuracy", "macro avg", "weighted avg"} or not isinstance(entry, dict):
+            continue
+        if "f1-score" not in entry:
+            continue
+        rows.append(
+            {
+                "label": str(label),
+                "f1": round(float(entry["f1-score"]), 4),
+                "precision": round(float(entry.get("precision", 0.0)), 4),
+                "recall": round(float(entry.get("recall", 0.0)), 4),
+                "support": int(round(float(entry.get("support", 0)))),
+            }
+        )
+    rows.sort(key=lambda item: (item["f1"], item["recall"], item["label"]))
+    return rows[:limit] if limit > 0 else rows
+
+
+def extract_top_confusions(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    labels: list[str],
+    *,
+    limit: int = 6,
+) -> list[dict[str, Any]]:
+    """Return the most frequent off-diagonal mistakes on a prediction split."""
+    if len(y_true) == 0 or not labels:
+        return []
+    indices = np.arange(len(labels))
+    cm = confusion_matrix(y_true, y_pred, labels=indices)
+    mistakes: list[dict[str, Any]] = []
+    for i, true_label in enumerate(labels):
+        for j, pred_label in enumerate(labels):
+            if i == j:
+                continue
+            count = int(cm[i, j])
+            if count > 0:
+                mistakes.append(
+                    {"true": str(true_label), "predicted": str(pred_label), "count": count}
+                )
+    mistakes.sort(key=lambda item: (-item["count"], item["true"], item["predicted"]))
+    return mistakes[:limit] if limit > 0 else mistakes
+
+
 # Reference models the trained network has to beat to justify its existence.
 def _baselines(random_state: int = 42) -> dict:
     from sklearn.ensemble import RandomForestClassifier
@@ -170,14 +223,17 @@ def train_and_save(
 
     y_pred = clf.predict(X_test)
     accuracy = float(np.mean(y_pred == y_test))
+    labels_list = [str(c) for c in encoder.classes_]
     class_report = classification_report(
         y_test,
         y_pred,
         labels=np.arange(len(encoder.classes_)),
-        target_names=list(encoder.classes_),
+        target_names=labels_list,
         zero_division=0,
         output_dict=True,
     )
+    weakest_classes = summarize_weak_classes(class_report, limit=5)
+    top_confusions = extract_top_confusions(y_test, y_pred, labels_list, limit=6)
 
     # A single split flatters whichever model happens to suit it, so also
     # report cross-validated accuracy as the number to quote.
@@ -235,10 +291,12 @@ def train_and_save(
             "n_samples": int(len(y)),
             "test_indices": [int(i) for i in test_idx],
         },
+        "weakest_classes": weakest_classes,
+        "top_confusions": top_confusions,
         "classification_report": class_report,
     }
 
-    save_model(path, clf, [str(c) for c in encoder.classes_], metadata)
+    save_model(path, clf, labels_list, metadata)
     return path, metadata
 
 

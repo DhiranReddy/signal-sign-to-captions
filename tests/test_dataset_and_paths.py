@@ -170,3 +170,46 @@ def test_is_single_char():
     assert is_single_char("A")
     assert not is_single_char("Thank You")
     assert not is_single_char(None)
+
+
+def test_diagnostics_helpers_extract_weakest_and_confusions():
+    from src.ml_gesture_model import extract_top_confusions, summarize_weak_classes
+
+    report = {
+        "Q": {"precision": 0.90, "recall": 0.80, "f1-score": 0.847, "support": 25},
+        "A": {"precision": 1.00, "recall": 1.00, "f1-score": 1.000, "support": 30},
+        "X": {"precision": 0.92, "recall": 0.86, "f1-score": 0.889, "support": 28},
+        "macro avg": {"precision": 0.94, "recall": 0.89, "f1-score": 0.912, "support": 83},
+        "weighted avg": {"precision": 0.94, "recall": 0.90, "f1-score": 0.918, "support": 83},
+    }
+    weakest = summarize_weak_classes(report, limit=2)
+    assert [row["label"] for row in weakest] == ["Q", "X"]
+    assert weakest[0]["support"] == 25
+
+    labels = ["A", "Q", "X"]
+    y_true = np.array([0, 0, 1, 1, 1, 2, 2])
+    y_pred = np.array([0, 0, 0, 0, 1, 1, 2])
+    confusions = extract_top_confusions(y_true, y_pred, labels, limit=3)
+    assert confusions[0] == {"true": "Q", "predicted": "A", "count": 2}
+    assert confusions[1] == {"true": "X", "predicted": "Q", "count": 1}
+
+
+def test_train_and_save_persists_diagnostics_metadata(tmp_path):
+    from src.ml_gesture_model import train_and_save
+
+    dataset = tmp_path / "gesture_landmarks.jsonl"
+    write_samples(dataset, "ALPHA", 25, seed=11)
+    write_samples(dataset, "BETA", 25, seed=22)
+    write_samples(dataset, "GAMMA", 25, seed=33)
+
+    model_out = tmp_path / "gesture_mlp.json"
+    _, metadata = train_and_save(
+        model_out,
+        dataset_path=dataset,
+        min_samples_per_label=20,
+        cv_folds=0,
+        compare_baselines=False,
+    )
+    assert model_out.exists()
+    assert len(metadata["weakest_classes"]) == 3
+    assert isinstance(metadata["top_confusions"], list)
