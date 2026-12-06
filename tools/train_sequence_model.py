@@ -39,6 +39,31 @@ from tools.export_web_assets import WEB_ASSETS, export_model  # noqa: E402
 SEQUENCE_DATASET_PATH = DATASET_PATH.parent / "gesture_sequences.jsonl"
 
 
+def _fallback_poses() -> dict[str, list[tuple[list[tuple], str]]]:
+    """Canonical neutral hand poses used when data/gesture_landmarks.jsonl is absent."""
+    open_palm = [
+        (480.0, 460.0, 0.0),
+        (440.0, 435.0, 0.005), (412.0, 405.0, 0.008), (392.0, 378.0, 0.010), (376.0, 352.0, 0.012),
+        (452.0, 372.0, 0.002), (444.0, 330.0, 0.004), (440.0, 302.0, 0.006), (437.0, 278.0, 0.008),
+        (480.0, 364.0, 0.000), (480.0, 318.0, 0.002), (480.0, 288.0, 0.004), (480.0, 262.0, 0.006),
+        (508.0, 370.0, -0.002), (514.0, 326.0, -0.001), (518.0, 298.0, 0.001), (521.0, 274.0, 0.003),
+        (534.0, 384.0, -0.004), (546.0, 350.0, -0.003), (554.0, 328.0, -0.002), (560.0, 308.0, -0.001),
+    ]
+
+    def curl(hand: list[tuple], pairs: tuple[tuple[int, int], ...]) -> list[tuple]:
+        out = list(hand)
+        for tip, pip in pairs:
+            px, py, pz = out[pip]
+            out[tip] = (px, py + 26.0, pz)
+        return out
+
+    return {
+        "I": [(curl(open_palm, ((4, 2), (8, 6), (12, 10), (16, 14))), "Right")],
+        "D": [(curl(open_palm, ((4, 2), (12, 10), (16, 14), (20, 18))), "Right")],
+        "B": [(list(open_palm), "Right")],
+    }
+
+
 def _load_real_poses() -> dict[str, list[tuple[list[tuple], str]]]:
     by_label: dict[str, list[tuple[list[tuple], str]]] = {}
     if DATASET_PATH.exists():
@@ -49,6 +74,8 @@ def _load_real_poses() -> dict[str, list[tuple[list[tuple], str]]]:
                 pts = [tuple(p) for p in rec["landmarks"]]
                 if palm_size(pts) >= 8:
                     by_label.setdefault(lbl, []).append((pts, rec.get("handedness", "Right")))
+    if not by_label:
+        return _fallback_poses()
     return by_label
 
 

@@ -44,16 +44,24 @@ jobs:
 
       - name: Verify DOM IDs & JS syntax
         run: |
-          node --check web/src/main.js
-          node -e '
-            const fs = require("fs");
-            const html = fs.readFileSync("web/index.html", "utf8");
-            const main = fs.readFileSync("web/src/main.js", "utf8");
-            const domMatch = main.match(/const dom = Object\.fromEntries\(\s*\[([\s\S]*?)\]\.map/);
-            const ids = [...domMatch[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
-            const missing = ids.filter(id => !html.includes(`id="${id}"`));
-            if (missing.length) { console.error("MISSING IDS:", missing); process.exit(1); }
-            console.log("Verified", ids.length, "DOM ids");
+          for f in web/src/*.js; do node --check "$f"; done
+          python3 -c '
+          import re, pathlib
+          sw = pathlib.Path("web/sw.js").read_text()
+          ver = re.search(r"ASSET_VERSION\s*=\s*\"(\d+)\"", sw).group(1)
+          for p in pathlib.Path("web").rglob("*"):
+              if p.is_file() and p.suffix in {".html", ".js", ".mjs"}:
+                  for hit in re.finditer(r"\?v=(\d+)", p.read_text()):
+                      assert hit.group(1) == ver, f"{p}: {hit.group(1)} != {ver}"
+          html = pathlib.Path("web/index.html").read_text()
+          js = pathlib.Path("web/src/main.js").read_text()
+          html_ids = set(re.findall(r"id=\"([^\"]+)\"", html))
+          dom_block = re.search(r"const dom = Object\.fromEntries\(\s*\[(.*?)\]\.map", js, re.S).group(1)
+          dom_ids = set(re.findall(r"\"([^\"]+)\"", dom_block))
+          el_ids = set(re.findall(r"\bel\(\"([^\"]+)\"\)", js))
+          missing = sorted((dom_ids | el_ids) - html_ids)
+          assert not missing, missing
+          print("Verified", len(dom_ids | el_ids), "DOM ids and ASSET_VERSION=" + ver)
           '
 
   parity:

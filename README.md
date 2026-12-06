@@ -1,29 +1,30 @@
-# Hand Gesture Caption App
+# Signal — Real-Time Sign-to-Caption Studio
 
-Real-time assistive communication for people who cannot speak. Show hand gestures to the camera and your message appears as **live captions** — designed to work alongside **Zoom**, **Google Meet**, and **Microsoft Teams**.
+[![CI](https://github.com/DhiranReddy/signal-sign-to-captions/actions/workflows/ci.yml/badge.svg)](https://github.com/DhiranReddy/signal-sign-to-captions/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-signal--captions.vercel.app-0e7a43?style=flat)](https://signal-captions.vercel.app)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+Real-time client-side assistive communication for **Zoom**, **Google Meet**, **Microsoft Teams**, and **OBS**. Show ASL letters, numbers, phrases, or motion gestures to your webcam and your message appears live as captions, synthesized speech, and shareable overlays — **with 100% of inference running locally in your browser** (zero video leaves the device).
 
 ## Two ways to run it
 
-| | Web app (`web/`) | Desktop app (`main.py`) |
+| | Web app (`web/`) | Desktop / ML toolchain (`main.py`, `tools/`) |
 |---|---|---|
-| **For** | Anyone, via a URL | Capturing data, training, benchmarking |
-| **Install** | None | Python + MediaPipe + OpenCV |
-| **Inference** | In-browser (WASM + exported MLP) | Python |
-| **Camera data** | Never leaves the device | Local |
+| **Live URL / For** | **[signal-captions.vercel.app](https://signal-captions.vercel.app)** (zero install) | Capturing datasets, training neural models, parity & diagnostics |
+| **Inference** | In-browser MediaPipe WASM + exported JSON MLPs | Python + MediaPipe + OpenCV + scikit-learn |
+| **Models** | Static 73-feature MLP (`96.7%` A–Z) + Temporal Sequence NN (`99.9%`) | Exports pure JSON weights cleanly shared across Python & JS |
+| **Camera privacy** | Runs strictly on-device (`BroadcastChannel` + WebGPU/WASM) | Local only |
 
-The web app is the shippable product; the Python side is the training toolchain
-that produces the model it runs.
+The web app is the shippable product; the Python toolchain trains, audits, and exports the JSON neural weights while verifying bit-level parity with JavaScript.
 
 ### Web app features
 
-- **Live captions** with a large serif display, plus the in-progress buffer shown inline
-- **Speech output** — speak each committed word, or read the whole transcript aloud
-- **Recognition modes** — All / Words / Letters; narrowing to Letters stops `2` and `V` competing
-- **Presenter window** — a clean caption-only window to screen-share into a call
-- **Session log** with timestamps, copy, and download
-- **Undo** (⌘Z) on every edit, plus adjustable hold and pause timing
-- **Gesture guide** with searchable hand-shape descriptions, flagged for motion letters and look-alike shapes
-- Camera picker and settings that persist across reloads
+- **Hybrid neural + geometric engine**: fuses a **96.7% held-out accuracy** 73-feature static MLP (`A–Z`), a **99.9%** 128-feature temporal **Sequence Neural Network** (single-hand motion `J`, `Z`, `HELLO` + two-hand `STOP`, `MORE`, `GOODBYE`), and parity-verified geometric rules
+- **Teach Your Hand (in-browser personalization)**: record custom poses or motion clips right in the browser, export/import unified `gesture_landmarks.jsonl` and `gesture_sequences.jsonl` datasets, and offline-retrain with `train_sequence_model.py`
+- **Hands-free studio commands & Coach Mode**: two-hand open-palm modifier commands (`Backspace`, `Space`, `Read Aloud`, `Clear`) plus live finger-by-finger coaching with streak & weakest-sign practice tracking
+- **Resilient speech & translation**: deduplicated Web Speech queue with rate/pitch/voice controls and on-device multi-language phrase translation (`EN`, `ES`, `FR`, `DE`, `HI`, `JA`) alongside **Caller Mic** dialogue logging
+- **Caption Presenter & Always-On-Top PiP**: pop-out lower-third / OBS-ready presenter window (`BroadcastChannel` ready-handshake + theme sync) and Document Picture-in-Picture floating captions, plus `.vtt` / `.srt` / `.txt` export
+- **Live telemetry & Battery Saver**: rolling inference latency & FPS HUD with adaptive throttling (`Auto`, `Full speed`, `15 fps Eco`) and full offline PWA service worker caching
 
 ### Run the web app locally
 
@@ -90,8 +91,9 @@ Spell any word letter-by-letter, use quick word gestures, or combine both in one
 ## Quick Start
 
 ```bash
-cd "/Applications/Projects/Hand Gesture Project"
-source venv/bin/activate
+git clone https://github.com/DhiranReddy/signal-sign-to-captions.git
+cd signal-sign-to-captions
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
 # Best for video calls — large caption window + minimal overlay
@@ -131,8 +133,9 @@ The app uses **machine learning** to recognize gestures more accurately:
 
 | Component | Role |
 |-----------|------|
-| `gesture_mlp.joblib` | Custom neural network on 21 hand landmarks |
-| Rule-based classifier | ASL letters, numbers, phrases (fallback) |
+| `models/gesture_mlp.json` | 73-feature static neural network (`73 → 320 → 160 → 26`) |
+| `models/sequence_mlp.json` | 128-feature temporal sequence network for dynamic & 2-hand signs |
+| Rule-based classifier | ASL letters, numbers, and phrases (600-case parity verified) |
 
 **Auto-spacing:** Pause briefly (~0.7s) after spelling letters — the app commits the word and adds a space.
 
@@ -497,15 +500,22 @@ separate (`O`/`0`, `V`/`2`, `F`/`9`, a held `J`/`I`) and notes that the shipped
 rules pinch the wrong finger for `7` and `8`. Switching to Letters or Words mode
 removes the cross-category collisions.
 
-## Tests
+## Tests & Verification
+
+Run the entire web, Python, parity, and model-health gate in one command:
 
 ```bash
-pip install pytest
-python -m pytest tests/ -q          # feature invariants, buffering, datasets
-node --test "web/test/*.test.mjs"   # calibration k-NN, fusion policy
-python tools/check_web_parity.py    # JS features/model == Python
-python tools/check_rules_parity.py  # JS rules == Python rules
-python tools/diagnose_model.py      # is a trained model actually usable?
+python tools/verify_all.py
+```
+
+Or run individual checks directly:
+
+```bash
+python -m pytest tests/ -q          # 65 Python tests (features, datasets, parity, sequence)
+node --test "web/test/*.test.mjs"   # 86 Node tests (calibration, speech, telemetry, rules, words)
+python tools/check_web_parity.py    # 200 static + 40 sequence parity assertions
+python tools/check_rules_parity.py  # 600 JS == Python rule parity assertions
+python tools/diagnose_model.py      # Collapse guard + per-class F1 & confusion diagnostics
 ```
 
 Covers feature-extraction invariants (translation/scale/handedness), the
