@@ -1,5 +1,6 @@
 const caption = document.getElementById("caption");
 const state = document.getElementById("state");
+const layoutBtn = document.getElementById("layout-btn");
 const themeBtn = document.getElementById("theme-btn");
 const smallerBtn = document.getElementById("smaller-btn");
 const largerBtn = document.getElementById("larger-btn");
@@ -11,7 +12,12 @@ const THEMES = [
   { id: "contrast", label: "Theme: Contrast" },
   { id: "transparent", label: "Theme: Clear" },
 ];
+const LAYOUTS = [
+  { id: "full", label: "Layout: Full" },
+  { id: "ticker", label: "Layout: Ticker" },
+];
 let currentThemeIdx = 0;
+let currentLayoutIdx = 0;
 let currentScale = 1;
 
 try {
@@ -20,9 +26,23 @@ try {
     const idx = THEMES.findIndex((t) => t.id === savedTheme);
     if (idx !== -1) currentThemeIdx = idx;
   }
+  const savedLayout = localStorage.getItem("signal.presenter.layout");
+  if (savedLayout) {
+    const lIdx = LAYOUTS.findIndex((l) => l.id === savedLayout);
+    if (lIdx !== -1) currentLayoutIdx = lIdx;
+  }
   const savedScale = localStorage.getItem("signal.presenter.scale");
   if (savedScale) currentScale = parseFloat(savedScale) || 1;
 } catch {}
+
+function applyLayout() {
+  const layout = LAYOUTS[currentLayoutIdx];
+  document.body.dataset.layout = layout.id;
+  if (layoutBtn) layoutBtn.textContent = layout.label;
+  try {
+    localStorage.setItem("signal.presenter.layout", layout.id);
+  } catch {}
+}
 
 function applyTheme() {
   const theme = THEMES[currentThemeIdx];
@@ -49,7 +69,13 @@ function toggleFullscreen() {
 }
 
 applyTheme();
+applyLayout();
 applyScale();
+
+layoutBtn?.addEventListener("click", () => {
+  currentLayoutIdx = (currentLayoutIdx + 1) % LAYOUTS.length;
+  applyLayout();
+});
 
 themeBtn.addEventListener("click", () => {
   currentThemeIdx = (currentThemeIdx + 1) % THEMES.length;
@@ -71,6 +97,9 @@ fullscreenBtn.addEventListener("click", toggleFullscreen);
 document.addEventListener("keydown", (e) => {
   if (e.key === "f" || e.key === "F") {
     toggleFullscreen();
+  } else if (e.key === "l" || e.key === "L") {
+    currentLayoutIdx = (currentLayoutIdx + 1) % LAYOUTS.length;
+    applyLayout();
   } else if (e.key === "t" || e.key === "T") {
     currentThemeIdx = (currentThemeIdx + 1) % THEMES.length;
     applyTheme();

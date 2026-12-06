@@ -137,3 +137,23 @@ test("SpellCorrector.suggest and WordProcessor.completeBuffer provide fast autoc
   assert.equal(wp.buffer, "HE");
   assert.equal(wp.transcript, "");
 });
+
+test("WordProcessor provides context-aware next-word bigram suggestions", () => {
+  const corrector = new SpellCorrector(SAMPLE_WORDS);
+  const wp = new WordProcessor(corrector, { pauseMs: 200, smartCase: true });
+
+  wp.addGesture("Thank", "phrase");
+  assert.deepEqual(wp.suggestions.slice(0, 2), ["you", "everyone"]);
+
+  // Single letter prefix filters bigram predictions first
+  wp.addGesture("E", "letter");
+  assert.deepEqual(wp.suggestions, ["everyone"]);
+
+  // Accepting suggestion commits fluently and clears buffer
+  assert.equal(wp.completeBuffer("everyone"), true);
+  assert.equal(wp.transcript, "Thank everyone");
+
+  // Terminal punctuation clears prior-word bigram suggestions
+  wp.addPunctuation(".");
+  assert.deepEqual(wp.suggestions, []);
+});

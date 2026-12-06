@@ -15,25 +15,25 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=20";
-import { SpellCorrector, WordProcessor } from "./words.js?v=20";
-import { Speaker } from "./speech.js?v=20";
+} from "./classifier.js?v=21";
+import { SpellCorrector, WordProcessor } from "./words.js?v=21";
+import { Speaker } from "./speech.js?v=21";
 import {
   groupLabels, shapeFor, MOTION_LETTERS, DYNAMIC_SIGNS, TWO_HAND_SIGNS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
-} from "./guide.js?v=20";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=20";
-import { Calibration, MIN_SAMPLES } from "./calibration.js?v=20";
-import { Recognizer } from "./recognizer.js?v=20";
-import { SequenceClassifier } from "./sequence.js?v=20";
-import { sfx } from "./audio.js?v=20";
+} from "./guide.js?v=21";
+import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=21";
+import { Calibration, MIN_SAMPLES } from "./calibration.js?v=21";
+import { Recognizer } from "./recognizer.js?v=21";
+import { SequenceClassifier } from "./sequence.js?v=21";
+import { sfx } from "./audio.js?v=21";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=20";
-import { coachFeedback, PracticeSession } from "./practice.js?v=20";
+} from "./commands.js?v=21";
+import { coachFeedback, PracticeSession } from "./practice.js?v=21";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;

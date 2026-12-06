@@ -11,6 +11,42 @@ const PAUSE_MS = 730;
 const MIN_WORD_LENGTH = 2;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz";
 
+const NEXT_WORD_BIGRAMS = {
+  thank: ["you", "everyone", "goodness"],
+  thanks: ["everyone", "again", "for waiting"],
+  please: ["wait", "mute", "repeat", "help"],
+  hello: ["everyone", "there", "all"],
+  hi: ["everyone", "there", "all"],
+  i: ["need", "have", "agree", "understand"],
+  "i'm": ["fine", "sorry", "ready", "here"],
+  can: ["you", "we", "someone", "help"],
+  how: ["are", "about", "many", "much"],
+  are: ["you", "we", "they"],
+  you: ["can", "need", "too", "later"],
+  good: ["morning", "afternoon", "idea", "luck"],
+  need: ["help", "water", "time", "more"],
+  one: ["moment", "minute", "more", "second"],
+  no: ["problem", "worries", "thanks", "way"],
+  yes: ["please", "definitely", "thanks", "i"],
+  nice: ["to meet you", "work", "job"],
+  have: ["a question", "time", "water"],
+  my: ["name", "question", "turn"],
+  name: ["is"],
+  sorry: ["about", "for", "everyone"],
+  what: ["is", "time", "about"],
+  where: ["are", "is", "can"],
+  stop: ["please", "now", "here"],
+  more: ["time", "please", "water", "help"],
+};
+
+/** Extract the last non-punctuation alphabetic word when sentence isn't terminated. */
+function trailingWord(transcript) {
+  const trimmed = (transcript || "").trimEnd();
+  if (!trimmed || /[.!?]$/.test(trimmed)) return "";
+  const match = trimmed.match(/([a-z']+)$/i);
+  return match ? match[1].toLowerCase() : "";
+}
+
 /** Norvig-style corrector over a rank-ordered frequency list. */
 export class SpellCorrector {
   constructor(words) {
@@ -34,16 +70,33 @@ export class SpellCorrector {
     });
   }
 
-  /** Suggest top frequency-ranked completions for a partial prefix. */
-  suggest(prefix, limit = 4) {
-    if (!prefix || prefix.length < 2 || /\d/.test(prefix)) return [];
-    const lower = prefix.toLowerCase();
-    const bucket = this.prefixIndex.get(lower.slice(0, 2));
-    if (!bucket) return [];
+  /** Suggest top frequency-ranked completions, or context-aware next-word predictions. */
+  suggest(prefix, limit = 4, prevWord = "") {
+    if (prefix && /\d/.test(prefix)) return [];
+    const lower = (prefix || "").toLowerCase();
+    const bigrams = prevWord ? (NEXT_WORD_BIGRAMS[prevWord.toLowerCase()] || []) : [];
+
+    if (!lower) {
+      return bigrams.slice(0, limit);
+    }
 
     const out = [];
+    const seen = new Set();
+    for (const next of bigrams) {
+      if (next.startsWith(lower) && next !== lower && !seen.has(next)) {
+        seen.add(next);
+        out.push(next);
+        if (out.length >= limit) return out;
+      }
+    }
+
+    if (lower.length < 2) return out;
+    const bucket = this.prefixIndex.get(lower.slice(0, 2));
+    if (!bucket) return out;
+
     for (const w of bucket) {
-      if (w.startsWith(lower)) {
+      if (w.startsWith(lower) && !seen.has(w)) {
+        seen.add(w);
         out.push(w);
         if (out.length >= limit) break;
       }
@@ -161,7 +214,9 @@ export class WordProcessor {
   }
 
   get suggestions() {
-    return this.corrector ? this.corrector.suggest(this.buffer) : [];
+    if (!this.corrector) return [];
+    const prevWord = trailingWord(this.transcript);
+    return this.corrector.suggest(this.buffer, 4, prevWord);
   }
 
   setPreview(text) {
