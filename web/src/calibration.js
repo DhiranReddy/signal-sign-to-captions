@@ -14,8 +14,8 @@
  * exactly as the Python pipeline does with its pixel-space tuples.
  */
 
-import { landmarksToFeatures } from "./features.js?v=22";
-import { framesToSequenceFeatures } from "./sequence.js?v=22";
+import { landmarksToFeatures } from "./features.js?v=23";
+import { framesToSequenceFeatures } from "./sequence.js?v=23";
 
 const STORAGE_KEY = "signal.calibration.v2";
 const CUSTOM_STORAGE_KEY = "signal.custom_phrases.v1";
@@ -653,5 +653,39 @@ export class SequenceRecorder {
       }
     }
     return lines.join("\n") + (lines.length ? "\n" : "");
+  }
+
+  /** Merge motion sequence clips from an exported gesture_sequences.jsonl file. */
+  fromJSONL(text) {
+    let added = 0;
+    for (const line of String(text || "").split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const record = JSON.parse(trimmed);
+        if (
+          !record?.label ||
+          !Array.isArray(record.frames) ||
+          record.frames.length < 4
+        ) {
+          continue;
+        }
+        const valid = record.frames.every(
+          (f) =>
+            f &&
+            typeof f.t === "number" &&
+            typeof f.ix === "number" &&
+            typeof f.iy === "number" &&
+            Array.isArray(f.states),
+        );
+        if (!valid) continue;
+        if (this.addClip(String(record.label), record.frames)) {
+          added += 1;
+        }
+      } catch {
+        /* Skip malformed lines rather than failing the whole import. */
+      }
+    }
+    return added;
   }
 }

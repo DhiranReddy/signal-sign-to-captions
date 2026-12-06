@@ -296,4 +296,17 @@ test("SequenceRecorder records, persists, predicts custom motion trajectories, a
   assert.equal(reloaded.predict(still), null);
 
   assert.match(reloaded.toJSONL(), /"type":"sequence"/);
+
+  // Import sequence JSONL round-trips cleanly and skips malformed lines
+  const imported = new SequenceRecorder();
+  imported.clear();
+  const payload = [
+    reloaded.toJSONL().trim(),
+    "{bad json",
+    JSON.stringify({ label: "TOO_SHORT", type: "sequence", frames: [{ t: 0 }] }),
+    JSON.stringify({ label: "A", landmarks: hand(1).map((p) => [p.x, p.y, p.z]) }),
+  ].join("\n");
+  assert.equal(imported.fromJSONL(payload), 1);
+  assert.equal(imported.countFor("CUSTOM_SWIPE"), 1);
+  assert.equal(imported.predict(clip)?.label, "CUSTOM_SWIPE");
 });

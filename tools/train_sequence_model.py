@@ -9,6 +9,7 @@ exports models/sequence_mlp.json, and publishes web/public/model/sequence_mlp.js
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from datetime import datetime, timezone
@@ -35,6 +36,9 @@ from src.sequence_model import (  # noqa: E402
 from tools.export_web_assets import WEB_ASSETS, export_model  # noqa: E402
 
 
+SEQUENCE_DATASET_PATH = DATASET_PATH.parent / "gesture_sequences.jsonl"
+
+
 def _load_real_poses() -> dict[str, list[tuple[list[tuple], str]]]:
     by_label: dict[str, list[tuple[list[tuple], str]]] = {}
     if DATASET_PATH.exists():
@@ -46,6 +50,53 @@ def _load_real_poses() -> dict[str, list[tuple[list[tuple], str]]]:
                 if palm_size(pts) >= 8:
                     by_label.setdefault(lbl, []).append((pts, rec.get("handedness", "Right")))
     return by_label
+
+
+def load_real_sequences(path: Path | None = None) -> list[tuple[str, list[SequenceFrame]]]:
+    """Load browser-exported motion clips from gesture_sequences.jsonl."""
+    seq_path = path or SEQUENCE_DATASET_PATH
+    clips: list[tuple[str, list[SequenceFrame]]] = []
+    if not seq_path.exists():
+        return clips
+    with seq_path.open("r", encoding="utf-8") as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            label = str(rec.get("label", "")).upper().strip()
+            raw_frames = rec.get("frames")
+            if not label or not isinstance(raw_frames, list) or len(raw_frames) < 4:
+                continue
+            if label == "HELLO":
+                label = "WAVE_HELLO"
+            frames: list[SequenceFrame] = []
+            for rf in raw_frames:
+                if not isinstance(rf, dict) or not isinstance(rf.get("states"), list):
+                    continue
+                frames.append(
+                    SequenceFrame(
+                        t=float(rf.get("t", 0.0)) / 1000.0,
+                        ix=float(rf["ix"]),
+                        iy=float(rf["iy"]),
+                        px=float(rf["px"]),
+                        py=float(rf["py"]),
+                        wx=float(rf["wx"]),
+                        wy=float(rf["wy"]),
+                        palm=float(rf.get("palm", 100.0)),
+                        states=[str(s) for s in rf["states"][:5]],
+                        two_hands=bool(rf.get("twoHands", False)),
+                        dx2=float(rf.get("dx2", 0.0)),
+                        dy2=float(rf.get("dy2", 0.0)),
+                        tip_dist=float(rf.get("tipDist", 0.0)),
+                    )
+                )
+            if len(frames) >= 4:
+                clips.append((label, frames))
+    return clips
 
 
 def _animate_pose(
@@ -101,7 +152,10 @@ def _animate_pose(
     return frames
 
 
-def build_sequence_dataset(seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
+def build_sequence_dataset(
+    seed: int = 42,
+    sequence_dataset_path: Path | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
     rng = np.random.default_rng(seed)
     poses = _load_real_poses()
 
@@ -342,11 +396,23 @@ def build_sequence_dataset(seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
         X_rows.append(frames_to_sequence_features(clip))
         y_rows.append("STATIC")
 
+    # 8. Merge any real recorded motion clips from gesture_sequences.jsonl (repeat x4 for calibration weight)
+    real_clips = load_real_sequences(sequence_dataset_path)
+    for label, frames in real_clips:
+        feat = frames_to_sequence_features(frames)
+        for _ in range(4):
+            X_rows.append(feat)
+            y_rows.append(label)
+
     return np.array(X_rows, dtype=np.float32), np.array(y_rows)
 
 
 def main() -> int:
-    X, y = build_sequence_dataset(seed=42)
+    parser = argparse.ArgumentParser(description="Train the 2-Hand Temporal Sequence Neural Network")
+    parser.add_argument("--sequences", type=Path, default=None, help="Optional gesture_sequences.jsonl path")
+    args = parser.parse_args()
+
+    X, y = build_sequence_dataset(seed=42, sequence_dataset_path=args.sequences)
     encoder = LabelEncoder()
     y_enc = encoder.fit_transform(y)
 

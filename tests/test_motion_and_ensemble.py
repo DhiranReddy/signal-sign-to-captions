@@ -143,3 +143,42 @@ def test_python_sequence_neural_network():
         if res:
             hit_more = res
     assert hit_more is not None and hit_more[0] == "MORE"
+
+
+def test_load_real_sequences_ingestion(tmp_path):
+    import json
+    from tools.train_sequence_model import build_sequence_dataset, load_real_sequences
+
+    seq_file = tmp_path / "gesture_sequences.jsonl"
+    clip = {
+        "label": "HELLO",
+        "type": "sequence",
+        "frames": [
+            {
+                "t": k * 70,
+                "ix": 440 + k * 14,
+                "iy": 280,
+                "px": 560 + k * 14,
+                "py": 308,
+                "wx": 480 + k * 14,
+                "wy": 460,
+                "palm": 96.0,
+                "states": ["extended", "extended", "extended", "extended", "extended"],
+                "twoHands": False,
+                "dx2": 0,
+                "dy2": 0,
+                "tipDist": 0,
+            }
+            for k in range(7)
+        ],
+    }
+    seq_file.write_text(json.dumps(clip) + "\n{bad\n", encoding="utf-8")
+
+    loaded = load_real_sequences(seq_file)
+    assert len(loaded) == 1
+    assert loaded[0][0] == "WAVE_HELLO"
+    assert len(loaded[0][1]) == 7
+
+    X_base, _ = build_sequence_dataset(seed=42)
+    X_merged, _ = build_sequence_dataset(seed=42, sequence_dataset_path=seq_file)
+    assert len(X_merged) == len(X_base) + 4

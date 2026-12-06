@@ -15,34 +15,34 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=22";
-import { SpellCorrector, WordProcessor } from "./words.js?v=22";
-import { Speaker } from "./speech.js?v=22";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=22";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=22";
-import { Recognizer } from "./recognizer.js?v=22";
-import { SequenceClassifier } from "./sequence.js?v=22";
-import { sfx } from "./audio.js?v=22";
+} from "./classifier.js?v=23";
+import { SpellCorrector, WordProcessor } from "./words.js?v=23";
+import { Speaker } from "./speech.js?v=23";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=23";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=23";
+import { Recognizer } from "./recognizer.js?v=23";
+import { SequenceClassifier } from "./sequence.js?v=23";
+import { sfx } from "./audio.js?v=23";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=22";
+} from "./geometry.js?v=23";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=22";
-import { coachFeedback, PracticeSession } from "./practice.js?v=22";
-import { renderHand, hasDiagram } from "./handshape.js?v=22";
-import { GestureGuideController } from "./ui-guide.js?v=22";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=22";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=22";
-import { translatePhrase, translateText } from "./translate.js?v=22";
+} from "./commands.js?v=23";
+import { coachFeedback, PracticeSession } from "./practice.js?v=23";
+import { renderHand, hasDiagram } from "./handshape.js?v=23";
+import { GestureGuideController } from "./ui-guide.js?v=23";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=23";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=23";
+import { translatePhrase, translateText } from "./translate.js?v=23";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -1693,10 +1693,19 @@ function wire() {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
-      const added = state.calibration.fromJSONL(await file.text());
+      const content = await file.text();
+      const addedPoses = state.calibration.fromJSONL(content);
+      const addedSeqs = state.sequences.fromJSONL(content);
       state.recognizer?.reset();
       syncVocabularyUI();
-      toast(added ? `Imported ${added} samples` : "No usable samples in that file");
+      if (addedPoses || addedSeqs) {
+        const parts = [];
+        if (addedPoses) parts.push(`${addedPoses} pose sample${addedPoses === 1 ? "" : "s"}`);
+        if (addedSeqs) parts.push(`${addedSeqs} motion clip${addedSeqs === 1 ? "" : "s"}`);
+        toast(`Imported ${parts.join(" and ")}`);
+      } else {
+        toast("No usable pose or motion samples in that file");
+      }
     } catch (error) {
       toast(`Could not read that file: ${error.message}`);
     }
