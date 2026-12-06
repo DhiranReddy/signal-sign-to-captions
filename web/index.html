@@ -23,7 +23,7 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=19" />
+    <link rel="stylesheet" href="./styles.css?v=20" />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230e151d'/><rect x='5' y='11' width='3' height='10' rx='1.5' fill='%23d6ffac'/><rect x='11' y='6' width='4' height='20' rx='2' fill='%23e3f5ff'/><rect x='18' y='4' width='4' height='24' rx='2' fill='%23d6ffac'/><rect x='25' y='9' width='3' height='14' rx='1.5' fill='%23a9c5db'/></svg>"
@@ -194,6 +194,7 @@
           <div class="dock-tabs" role="tablist" aria-label="Studio controls">
             <button type="button" role="tab" aria-selected="true" aria-controls="panel-engine" id="tab-engine" data-tab="engine" class="dock-tab on">Engine</button>
             <button type="button" role="tab" aria-selected="false" aria-controls="panel-teach" id="tab-teach" data-tab="teach" class="dock-tab">Teach</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="panel-coach" id="tab-coach" data-tab="coach" class="dock-tab">Coach</button>
             <button type="button" role="tab" aria-selected="false" aria-controls="panel-voice" id="tab-voice" data-tab="voice" class="dock-tab">Voice</button>
             <button type="button" role="tab" aria-selected="false" aria-controls="panel-camera" id="tab-camera" data-tab="camera" class="dock-tab">Camera</button>
           </div>
@@ -306,6 +307,49 @@
             <p class="hint hint-tight">
               Exports <code>gesture_landmarks.jsonl</code> for offline training via <code>train_gesture_model.py</code>.
             </p>
+          </section>
+
+          <section id="panel-coach" role="tabpanel" aria-labelledby="tab-coach" class="dock-panel" hidden>
+            <div class="card-head">
+              <h2 class="card-title">Practice Coach</h2>
+              <span class="note" id="coach-summary">Streak 0</span>
+            </div>
+            <p class="hint hint-tight">
+              Get live finger-by-finger positioning cues without adding practice repetitions to your transcript.
+            </p>
+            <label class="field" for="coach-deck">
+              <span class="field-label">Deck</span>
+              <select id="coach-deck" class="select">
+                <option value="alphabet">Alphabet (A–Z)</option>
+                <option value="phrases">Call Phrases</option>
+                <option value="numbers">Numbers (0–9)</option>
+                <option value="weakest">Needs Practice</option>
+              </select>
+            </label>
+            <div class="btn-grid coach-controls">
+              <button type="button" id="coach-toggle" class="btn btn-primary">
+                Start Practice
+              </button>
+              <button type="button" id="coach-skip" class="btn btn-quiet">
+                Next sign
+              </button>
+            </div>
+            <div class="coach-card" id="coach-card">
+              <div class="coach-head">
+                <div>
+                  <span class="coach-eyebrow">Target sign</span>
+                  <div class="coach-target" id="coach-target">A</div>
+                </div>
+                <div class="coach-diagram" id="coach-diagram" aria-hidden="true"></div>
+              </div>
+              <p class="coach-howto" id="coach-howto">Fist with the thumb resting along the side</p>
+              <p class="coach-feedback" id="coach-feedback" role="status" aria-live="polite">
+                Click Start Practice to begin live coaching.
+              </p>
+              <button type="button" id="coach-teach-btn" class="btn btn-quiet btn-xs">
+                Teach this sign in Personal NN →
+              </button>
+            </div>
           </section>
 
           <section id="panel-voice" role="tabpanel" aria-labelledby="tab-voice" class="dock-panel" hidden>
@@ -425,7 +469,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="./src/boot-check.js?v=19"></script>
-    <script type="module" src="./src/main.js?v=19"></script>
+    <script src="./src/boot-check.js?v=20"></script>
+    <script type="module" src="./src/main.js?v=20"></script>
   </body>
 </html>

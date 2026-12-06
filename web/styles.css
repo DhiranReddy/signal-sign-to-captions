@@ -439,7 +439,7 @@ main {
 
 .dock-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 3px;
   padding: 4px;
   background: var(--surface-subtle);
@@ -448,9 +448,9 @@ main {
 }
 
 .dock-tab {
-  padding: 7px 4px;
+  padding: 7px 3px;
   font-family: var(--sans);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-soft);
   background: transparent;
@@ -1722,6 +1722,100 @@ kbd {
 
 .calib-io {
   margin-top: 4px;
+}
+
+/* ----------------------------------------------------------- coach */
+
+.coach-controls {
+  margin-top: 12px;
+}
+
+.coach-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 14px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-md);
+}
+
+.coach-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.coach-eyebrow {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+}
+
+.coach-target {
+  font-size: clamp(26px, 3vw, 34px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--accent-lime);
+  line-height: 1.1;
+}
+
+html[data-theme="light"] .coach-target {
+  color: var(--ocean);
+}
+
+.coach-diagram {
+  width: 72px;
+  height: 78px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  background: var(--surface-solid);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.coach-diagram svg {
+  width: 100%;
+  height: 100%;
+  color: var(--accent-ice);
+}
+
+html[data-theme="light"] .coach-diagram svg {
+  color: var(--ocean);
+}
+
+.coach-howto {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-mid);
+}
+
+.coach-feedback {
+  padding: 9px 11px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.coach-feedback.aligned {
+  color: var(--accent-lime);
+  border-color: color-mix(in oklab, var(--accent-lime) 50%, transparent);
+}
+
+html[data-theme="light"] .coach-feedback.aligned {
+  color: #125b29;
+  border-color: #16a34a;
 }
 
 .card-head .note {

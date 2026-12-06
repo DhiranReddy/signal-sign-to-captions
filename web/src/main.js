@@ -15,24 +15,25 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=19";
-import { SpellCorrector, WordProcessor } from "./words.js?v=19";
-import { Speaker } from "./speech.js?v=19";
+} from "./classifier.js?v=20";
+import { SpellCorrector, WordProcessor } from "./words.js?v=20";
+import { Speaker } from "./speech.js?v=20";
 import {
   groupLabels, shapeFor, MOTION_LETTERS, DYNAMIC_SIGNS, TWO_HAND_SIGNS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
-} from "./guide.js?v=19";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=19";
-import { Calibration, MIN_SAMPLES } from "./calibration.js?v=19";
-import { Recognizer } from "./recognizer.js?v=19";
-import { SequenceClassifier } from "./sequence.js?v=19";
-import { sfx } from "./audio.js?v=19";
+} from "./guide.js?v=20";
+import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=20";
+import { Calibration, MIN_SAMPLES } from "./calibration.js?v=20";
+import { Recognizer } from "./recognizer.js?v=20";
+import { SequenceClassifier } from "./sequence.js?v=20";
+import { sfx } from "./audio.js?v=20";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=19";
+} from "./commands.js?v=20";
+import { coachFeedback, PracticeSession } from "./practice.js?v=20";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -119,6 +120,8 @@ const dom = Object.fromEntries(
     "calib-status", "calib-meter", "calib-progress", "calib-hint", "calib-summary",
     "calib-export", "calib-import", "calib-file",
     "custom-phrase-input", "custom-phrase-add", "shortcut-presets",
+    "coach-summary", "coach-deck", "coach-toggle", "coach-skip", "coach-card",
+    "coach-target", "coach-howto", "coach-diagram", "coach-feedback", "coach-teach-btn",
     "framing-pill", "hands-pill", "sfx-toggle", "commands-toggle", "theme-toggle-btn",
     "toast",
   ].map((id) => [id.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), el(id)]),
@@ -180,6 +183,10 @@ const state = {
   entries: [],
   sessionStartTime: null,
   calibration: new Calibration(),
+  practice: new PracticeSession(),
+  practicing: false,
+  coachLockUntil: 0,
+  coachTimer: null,
   recording: null,
   neutralSince: null,
   cmdCurrent: null,
@@ -942,6 +949,10 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
     return;
   }
 
+  if (state.practicing && now >= state.coachLockUntil) {
+    updateLiveCoachCue(landmarks, handedness);
+  }
+
   const text = labelToText(label);
 
   if (!label) {
@@ -953,7 +964,7 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
     state.currentLabel = null;
     state.holdStart = 0;
     words.clearPreview();
-    if (words.onIdle(now)) {
+    if (!state.practicing && words.onIdle(now)) {
       state.lastCommitted = "";
       commitFeedback(words.lastCommitted);
     }
@@ -991,15 +1002,7 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
 
   if (source === "motion" || source === "sequence-nn") {
     if (now >= state.cooldownUntil) {
-      words.addGesture(text, category);
-      state.lastCommitted = text;
-      state.cooldownUntil = now + COOLDOWN_MS;
-      state.currentLabel = null;
-      state.holdStart = 0;
-      words.clearPreview();
-      dom.hold.hidden = true;
-      sfx.playLock();
-      commitFeedback(words.lastCommitted);
+      commitRecognizedGesture(label, text, category, now);
     }
     render(now);
     return;
@@ -1016,17 +1019,98 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
   dom.holdFill.style.strokeDashoffset = String(HOLD_CIRCUMFERENCE * (1 - progress));
 
   if (progress >= 1 && now >= state.cooldownUntil && text !== state.lastCommitted) {
-    words.addGesture(text, category);
-    state.lastCommitted = text;
-    state.cooldownUntil = now + COOLDOWN_MS;
+    commitRecognizedGesture(label, text, category, now);
     state.holdStart = now;
-    words.clearPreview();
-    dom.hold.hidden = true;
-    sfx.playLock();
-    commitFeedback(words.lastCommitted);
   }
 
   render();
+}
+
+function commitRecognizedGesture(label, text, category, now) {
+  state.cooldownUntil = now + COOLDOWN_MS;
+  state.words?.clearPreview();
+  dom.hold.hidden = true;
+
+  if (state.practicing) {
+    if (label === state.practice.currentTarget) {
+      const hit = state.practice.recordHit(now);
+      state.lastCommitted = text;
+      state.coachLockUntil = now + 700;
+      sfx.playCommit();
+      if (dom.coachFeedback) {
+        dom.coachFeedback.textContent = `Nice! Matched ${labelToText(hit.label)} in ${(hit.elapsedMs / 1000).toFixed(2)}s`;
+        dom.coachFeedback.classList.add("aligned");
+      }
+      refreshCoachSummary();
+      clearTimeout(state.coachTimer);
+      state.coachTimer = setTimeout(() => {
+        if (state.practicing) {
+          state.practice.advance(performance.now());
+          state.lastCommitted = "";
+          refreshCoachUI();
+        }
+      }, 650);
+    } else if (dom.coachFeedback && now >= state.coachLockUntil) {
+      dom.coachFeedback.textContent = `Saw ${text} — adjust fingers for ${labelToText(state.practice.currentTarget)}.`;
+      dom.coachFeedback.classList.remove("aligned");
+    }
+    return;
+  }
+
+  state.words.addGesture(text, category);
+  state.lastCommitted = text;
+  state.currentLabel = null;
+  sfx.playLock();
+  commitFeedback(state.words.lastCommitted);
+}
+
+function updateLiveCoachCue(landmarks, handedness) {
+  if (!dom.coachFeedback) return;
+  if (!landmarks) {
+    dom.coachFeedback.textContent = "Show your hand clearly in front of the camera.";
+    dom.coachFeedback.classList.remove("aligned");
+    return;
+  }
+  const w = dom.overlay.width;
+  const h = dom.overlay.height;
+  const pixels = landmarks.map((p) => ({ x: p.x * w, y: p.y * h }));
+  const { aligned, tips } = coachFeedback(state.practice.currentTarget, pixels, handedness);
+  dom.coachFeedback.textContent = tips.join(" · ");
+  dom.coachFeedback.classList.toggle("aligned", aligned);
+}
+
+function refreshCoachSummary() {
+  if (!dom.coachSummary) return;
+  const { streak, accuracyPct, sessionAttempts } = state.practice;
+  dom.coachSummary.textContent = sessionAttempts
+    ? `Streak ${streak} · ${accuracyPct}%`
+    : `Streak ${streak}`;
+}
+
+function refreshCoachUI() {
+  if (!dom.coachTarget) return;
+  const target = state.practice.currentTarget;
+  dom.coachTarget.textContent = target.length === 1 ? target : labelToText(target);
+  if (dom.coachHowto) {
+    dom.coachHowto.textContent = shapeFor(target) || `Sign “${labelToText(target)}” cleanly.`;
+  }
+  if (dom.coachDiagram) {
+    dom.coachDiagram.replaceChildren();
+    const svg = hasDiagram(target) ? renderHand(target) : null;
+    if (svg) dom.coachDiagram.append(svg);
+  }
+  if (dom.coachToggle) {
+    dom.coachToggle.textContent = state.practicing ? "Stop Practice" : "Start Practice";
+    dom.coachToggle.classList.toggle("btn-primary", !state.practicing);
+    dom.coachToggle.classList.toggle("btn-accent", state.practicing);
+  }
+  if (!state.practicing && dom.coachFeedback) {
+    dom.coachFeedback.textContent = state.running
+      ? "Click Start Practice to begin live finger coaching."
+      : "Click Start Practice (turns on camera & live coaching).";
+    dom.coachFeedback.classList.remove("aligned");
+  }
+  refreshCoachSummary();
 }
 
 /** Visual pulse, spoken word, and log entry for a newly committed word. */
@@ -1717,6 +1801,39 @@ function wire() {
     chip.addEventListener("click", () => addCustomShortcut(chip.dataset.phrase));
   });
 
+  dom.coachDeck?.addEventListener("change", (e) => {
+    state.practice.setDeck(e.target.value, performance.now());
+    state.lastCommitted = "";
+    refreshCoachUI();
+  });
+  dom.coachToggle?.addEventListener("click", () => {
+    state.practicing = !state.practicing;
+    clearTimeout(state.coachTimer);
+    if (state.practicing && !state.running) startCamera();
+    state.practice.promptStartedAt = performance.now();
+    state.lastCommitted = "";
+    state.recognizer?.reset();
+    refreshCoachUI();
+    toast(state.practicing ? "Practice Coach started — captions paused" : "Practice Coach stopped");
+  });
+  dom.coachSkip?.addEventListener("click", () => {
+    clearTimeout(state.coachTimer);
+    state.practice.skip(performance.now());
+    state.lastCommitted = "";
+    refreshCoachUI();
+  });
+  dom.coachTeachBtn?.addEventListener("click", () => {
+    const target = state.practice.currentTarget;
+    state.practicing = false;
+    clearTimeout(state.coachTimer);
+    refreshCoachUI();
+    activateTab("teach");
+    dom.calibSelect.value = target;
+    refreshCalibrationUI();
+    dom.calibRecord.focus();
+    toast(`Selected ${labelToText(target)} — click Record to tune your hand`);
+  });
+
   dom.guideBtn.addEventListener("click", () => dom.guideDialog.showModal());
   dom.guideClose.addEventListener("click", () => dom.guideDialog.close());
   dom.guideSearch.addEventListener("input", (e) => renderGuide(e.target.value));
@@ -1842,6 +1959,7 @@ function init() {
   state.channel = new BroadcastChannel(CHANNEL);
   applySettingsToUI();
   syncVocabularyUI();
+  refreshCoachUI();
   wire();
 
   loadAssets().catch((error) => {
