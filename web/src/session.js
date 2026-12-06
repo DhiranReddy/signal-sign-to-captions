@@ -5,7 +5,7 @@
  * via Web SpeechRecognition when enabled, and formats TXT/VTT/SRT/JSON exports.
  */
 
-import { LANGUAGES } from "./translate.js?v=24";
+import { LANGUAGES } from "./translate.js?v=25";
 
 const SESSION_KEY = "signal.session.v1";
 

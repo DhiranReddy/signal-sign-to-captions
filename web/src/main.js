@@ -15,40 +15,40 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=24";
-import { SpellCorrector, WordProcessor } from "./words.js?v=24";
-import { Speaker } from "./speech.js?v=24";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=24";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=24";
-import { Recognizer } from "./recognizer.js?v=24";
-import { SequenceClassifier } from "./sequence.js?v=24";
-import { sfx } from "./audio.js?v=24";
+} from "./classifier.js?v=25";
+import { SpellCorrector, WordProcessor } from "./words.js?v=25";
+import { Speaker } from "./speech.js?v=25";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=25";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=25";
+import { Recognizer } from "./recognizer.js?v=25";
+import { SequenceClassifier } from "./sequence.js?v=25";
+import { sfx } from "./audio.js?v=25";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=24";
+} from "./geometry.js?v=25";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=24";
-import { coachFeedback, PracticeSession } from "./practice.js?v=24";
-import { renderHand, hasDiagram } from "./handshape.js?v=24";
-import { GestureGuideController } from "./ui-guide.js?v=24";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=24";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=24";
-import { translatePhrase, translateText } from "./translate.js?v=24";
+} from "./commands.js?v=25";
+import { coachFeedback, PracticeSession } from "./practice.js?v=25";
+import { renderHand, hasDiagram } from "./handshape.js?v=25";
+import { GestureGuideController } from "./ui-guide.js?v=25";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=25";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=25";
+import { translatePhrase, translateText } from "./translate.js?v=25";
 import {
   FrameBudgetMonitor,
   PERF_AUTO,
   formatTelemetryPill,
   formatTelemetryStatus,
-} from "./telemetry.js?v=24";
+} from "./telemetry.js?v=25";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;

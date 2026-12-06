@@ -12,8 +12,8 @@ import {
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=24";
-import { MotionTracker } from "./motion.js?v=24";
+} from "./geometry.js?v=25";
+import { MotionTracker } from "./motion.js?v=25";
 
 const WINDOW_MS = 850;
 const MIN_FRAMES = 6;
