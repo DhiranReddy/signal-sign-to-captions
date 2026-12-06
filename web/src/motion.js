@@ -15,7 +15,7 @@ import {
   countExtended,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=21";
+} from "./geometry.js?v=22";
 
 const WINDOW_MS = 850;
 const MIN_FRAMES = 6;

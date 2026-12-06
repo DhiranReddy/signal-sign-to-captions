@@ -85,8 +85,9 @@ def _build_classifier(random_state: int = 42):
     return make_pipeline(
         StandardScaler(),
         MLPClassifier(
-            hidden_layer_sizes=(256, 128),
+            hidden_layer_sizes=(320, 160),
             activation="relu",
+            alpha=1e-2,
             max_iter=1200,
             random_state=random_state,
             learning_rate_init=1e-3,

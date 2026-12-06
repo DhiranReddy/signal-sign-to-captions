@@ -23,7 +23,7 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=21" />
+    <link rel="stylesheet" href="./styles.css?v=22" />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230e151d'/><rect x='5' y='11' width='3' height='10' rx='1.5' fill='%23d6ffac'/><rect x='11' y='6' width='4' height='20' rx='2' fill='%23e3f5ff'/><rect x='18' y='4' width='4' height='24' rx='2' fill='%23d6ffac'/><rect x='25' y='9' width='3' height='14' rx='1.5' fill='%23a9c5db'/></svg>"
@@ -92,7 +92,7 @@
                   Enable camera
                 </button>
                 <div class="onboard-chips" aria-hidden="true">
-                  <span>96.6% A–Z MLP</span>
+                  <span>96.7% A–Z MLP</span>
                   <span>Sequence NN</span>
                   <span>2-Hand Mesh</span>
                 </div>
@@ -136,8 +136,14 @@
             <h2 class="card-title">Live Captions</h2>
             <div class="card-head-right">
               <span class="note" id="correction" aria-live="polite"></span>
+              <button type="button" id="mic-btn" class="btn btn-quiet btn-sm" aria-pressed="false" title="Transcribe caller microphone into Session log">
+                Listen (Mic)
+              </button>
               <button type="button" id="speak-all-btn" class="btn btn-quiet btn-sm">
                 Read aloud
+              </button>
+              <button type="button" id="pip-btn" class="btn btn-quiet btn-sm" title="Always-on-top Picture-in-Picture captions">
+                Float PiP
               </button>
               <button type="button" id="present-btn" class="btn btn-accent btn-sm">
                 Present
@@ -162,6 +168,7 @@
               <button type="button" id="undo-btn" class="btn btn-quiet btn-xs" disabled>Undo</button>
               <button type="button" id="back-btn" class="btn btn-quiet btn-xs">Back</button>
               <button type="button" id="copy-btn" class="btn btn-quiet btn-xs">Copy</button>
+              <button type="button" id="clip-btn" class="btn btn-quiet btn-xs" title="Record video clip with burned-in captions">Record Clip</button>
               <button type="button" id="clear-btn" class="btn btn-quiet btn-xs btn-danger">Clear</button>
             </div>
           </div>
@@ -216,7 +223,7 @@
               <span class="switch-text">Use neural MLP for letters</span>
             </label>
             <p class="hint hint-tight">
-              Trained A–Z neural network (96.6% held-out accuracy). J, Z, Wave, Goodbye, Stop &amp; More run on the 2-Hand Sequence NN; digits &amp; static phrases use geometry rules.
+              Trained A–Z neural network (96.7% held-out accuracy). J, Z, Wave, Goodbye, Stop &amp; More run on the 2-Hand Sequence NN; digits &amp; static phrases use geometry rules.
             </p>
 
             <label class="switch">
@@ -252,12 +259,15 @@
             </label>
             <div class="btn-grid">
               <button type="button" id="calib-record" class="btn btn-primary" disabled>
-                Record
+                Record Pose
               </button>
               <button type="button" id="calib-forget" class="btn btn-quiet" disabled>
                 Forget
               </button>
             </div>
+            <button type="button" id="calib-record-motion" class="btn btn-quiet btn-sm btn-motion-rec" disabled>
+              Record Motion (0.9s)
+            </button>
             <button type="button" id="calib-delete-custom" class="btn btn-quiet btn-xs btn-danger btn-delete-custom" hidden>
               Delete custom shortcut
             </button>
@@ -297,12 +307,15 @@
 
             <div class="btn-grid calib-io">
               <button type="button" id="calib-export" class="btn btn-quiet btn-sm" disabled>
-                Export dataset
+                Export poses
               </button>
-              <button type="button" id="calib-import" class="btn btn-quiet btn-sm">
-                Import
+              <button type="button" id="seq-export" class="btn btn-quiet btn-sm" disabled>
+                Export motions
               </button>
             </div>
+            <button type="button" id="calib-import" class="btn btn-quiet btn-sm btn-block" style="margin-top: 6px;">
+              Import .jsonl dataset
+            </button>
             <input type="file" id="calib-file" accept=".jsonl,.json,.txt" hidden />
             <p class="hint hint-tight">
               Exports <code>gesture_landmarks.jsonl</code> for offline training via <code>train_gesture_model.py</code>.
@@ -353,7 +366,18 @@
           </section>
 
           <section id="panel-voice" role="tabpanel" aria-labelledby="tab-voice" class="dock-panel" hidden>
-            <h2 class="card-title">Voice &amp; Audio Feedback</h2>
+            <h2 class="card-title">Voice, Speech &amp; Translation</h2>
+            <label class="field" for="lang-select">
+              <span class="field-label">Caption &amp; speech language</span>
+              <select id="lang-select" class="select">
+                <option value="en">English (Original)</option>
+                <option value="es">Español (Spanish)</option>
+                <option value="fr">Français (French)</option>
+                <option value="de">Deutsch (German)</option>
+                <option value="hi">हिन्दी (Hindi)</option>
+                <option value="ja">日本語 (Japanese)</option>
+              </select>
+            </label>
             <label class="switch">
               <input type="checkbox" id="speak-toggle" />
               <span class="switch-track" aria-hidden="true"><i></i></span>
@@ -469,7 +493,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="./src/boot-check.js?v=21"></script>
-    <script type="module" src="./src/main.js?v=21"></script>
+    <script src="./src/boot-check.js?v=22"></script>
+    <script type="module" src="./src/main.js?v=22"></script>
   </body>
 </html>

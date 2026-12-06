@@ -42,6 +42,20 @@ jobs:
       - name: Tests
         run: node --test "web/test/*.test.mjs"
 
+      - name: Verify DOM IDs & JS syntax
+        run: |
+          node --check web/src/main.js
+          node -e '
+            const fs = require("fs");
+            const html = fs.readFileSync("web/index.html", "utf8");
+            const main = fs.readFileSync("web/src/main.js", "utf8");
+            const domMatch = main.match(/const dom = Object\.fromEntries\(\s*\[([\s\S]*?)\]\.map/);
+            const ids = [...domMatch[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+            const missing = ids.filter(id => !html.includes(`id="${id}"`));
+            if (missing.length) { console.error("MISSING IDS:", missing); process.exit(1); }
+            console.log("Verified", ids.length, "DOM ids");
+          '
+
   parity:
     name: JS/Python parity
     runs-on: ubuntu-latest

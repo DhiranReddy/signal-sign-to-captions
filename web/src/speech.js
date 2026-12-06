@@ -13,9 +13,11 @@ export class Speaker {
   constructor() {
     this.enabled = false;
     this.voiceURI = null;
+    this.lang = "en";
     this.rate = 1;
     this.pitch = 1;
     this.volume = 1;
+    this.allVoices = [];
     this.voices = [];
     this.onVoicesChanged = null;
     this.#loadVoices();
@@ -25,15 +27,30 @@ export class Speaker {
     return typeof window !== "undefined" && "speechSynthesis" in window;
   }
 
+  setLanguage(lang) {
+    this.lang = lang || "en";
+    this.#rankVoices();
+  }
+
+  #rankVoices() {
+    if (!this.allVoices.length) {
+      this.voices = [];
+      return;
+    }
+    const prefix = this.lang.toLowerCase();
+    const matching = this.allVoices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
+    const others = this.allVoices.filter((v) => !v.lang.toLowerCase().startsWith(prefix));
+    const sortByLocal = (a, b) => Number(b.localService) - Number(a.localService);
+    this.voices = [...matching.sort(sortByLocal), ...others.sort(sortByLocal)];
+  }
+
   #loadVoices() {
     if (!Speaker.supported) return;
     const read = () => {
       const all = synth.getVoices();
       if (!all.length) return;
-      this.voices = all
-        .filter((v) => v.lang.startsWith("en"))
-        .sort((a, b) => Number(b.localService) - Number(a.localService));
-      if (!this.voices.length) this.voices = all;
+      this.allVoices = all;
+      this.#rankVoices();
       this.onVoicesChanged?.(this.voices);
     };
     read();
@@ -41,7 +58,11 @@ export class Speaker {
   }
 
   get voice() {
-    return this.voices.find((v) => v.voiceURI === this.voiceURI) || this.voices[0] || null;
+    const picked = this.voices.find((v) => v.voiceURI === this.voiceURI);
+    if (picked && (this.lang === "en" || picked.lang.toLowerCase().startsWith(this.lang.toLowerCase()))) {
+      return picked;
+    }
+    return this.voices.find((v) => v.lang.toLowerCase().startsWith(this.lang.toLowerCase())) || picked || this.voices[0] || null;
   }
 
   /**

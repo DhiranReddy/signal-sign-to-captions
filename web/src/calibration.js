@@ -14,10 +14,12 @@
  * exactly as the Python pipeline does with its pixel-space tuples.
  */
 
-import { landmarksToFeatures } from "./features.js?v=21";
+import { landmarksToFeatures } from "./features.js?v=22";
+import { framesToSequenceFeatures } from "./sequence.js?v=22";
 
 const STORAGE_KEY = "signal.calibration.v2";
 const CUSTOM_STORAGE_KEY = "signal.custom_phrases.v1";
+const SEQ_STORAGE_KEY = "signal.sequence_clips.v1";
 const LEGACY_KEYS = ["signal.calibration.v1"];
 const CUSTOM_PREFIX = "CUSTOM_";
 const PRECISION = 3;
@@ -499,5 +501,157 @@ export class Calibration {
     if (customUpdated) this.#saveCustomPhrases();
     this.#save();
     return added;
+  }
+}
+
+const MAX_SEQ_CLIPS = 12;
+const SEQ_MATCH_SIMILARITY = 0.87;
+
+function cosineSimilarity(a, b) {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  if (na < 1e-6 || nb < 1e-6) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+function clipDisplacement(frames) {
+  if (!frames || frames.length < 2) return 0;
+  const f0 = frames[0];
+  const palm = f0.palm >= 1 ? f0.palm : 1;
+  let maxDisp = 0;
+  for (const f of frames) {
+    const dIdx = Math.hypot((f.ix - f0.ix) / palm, (f.iy - f0.iy) / palm);
+    const dW = Math.hypot((f.wx - f0.wx) / palm, (f.wy - f0.wy) / palm);
+    const dTwo = f.twoHands ? Math.abs((f.dx2 - (f0.dx2 || 0)) / palm) : 0;
+    if (dIdx > maxDisp) maxDisp = dIdx;
+    if (dW > maxDisp) maxDisp = dW;
+    if (dTwo > maxDisp) maxDisp = dTwo;
+  }
+  return maxDisp;
+}
+
+/**
+ * Personal dynamic sequence recorder: stores 1-hand and 2-hand motion clips
+ * in localStorage (`gesture_sequences.jsonl`) and matches live trajectories
+ * against recorded clips using 128-feature cosine similarity.
+ */
+export class SequenceRecorder {
+  constructor() {
+    /** @type {Map<string, object[][]>} label -> list of frame arrays */
+    this.clips = new Map();
+    /** @type {Map<string, Float32Array[]>} */
+    this.features = new Map();
+    this.#load();
+  }
+
+  #load() {
+    try {
+      const raw = localStorage.getItem(SEQ_STORAGE_KEY);
+      if (!raw) return;
+      for (const [label, rows] of Object.entries(JSON.parse(raw))) {
+        if (!Array.isArray(rows)) continue;
+        const valid = rows.filter((clip) => Array.isArray(clip) && clip.length >= 4);
+        if (valid.length) {
+          this.clips.set(label, valid);
+          this.features.set(label, valid.map((clip) => framesToSequenceFeatures(clip)));
+        }
+      }
+    } catch {}
+  }
+
+  #save() {
+    try {
+      localStorage.setItem(SEQ_STORAGE_KEY, JSON.stringify(Object.fromEntries(this.clips)));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  countFor(label) {
+    return this.clips.get(label)?.length || 0;
+  }
+
+  get total() {
+    let n = 0;
+    for (const list of this.clips.values()) n += list.length;
+    return n;
+  }
+
+  addClip(label, frames) {
+    if (!label || !Array.isArray(frames) || frames.length < 4) return false;
+    const compact = frames.map((f) => ({
+      t: round(f.t - frames[0].t),
+      ix: round(f.ix),
+      iy: round(f.iy),
+      px: round(f.px),
+      py: round(f.py),
+      wx: round(f.wx),
+      wy: round(f.wy),
+      palm: round(f.palm),
+      states: f.states,
+      twoHands: Boolean(f.twoHands),
+      dx2: round(f.dx2 || 0),
+      dy2: round(f.dy2 || 0),
+      tipDist: round(f.tipDist || 0),
+    }));
+    const list = this.clips.get(label) || [];
+    const feats = this.features.get(label) || [];
+    if (list.length >= MAX_SEQ_CLIPS) {
+      list.shift();
+      feats.shift();
+    }
+    list.push(compact);
+    feats.push(framesToSequenceFeatures(compact));
+    this.clips.set(label, list);
+    this.features.set(label, feats);
+    return this.#save();
+  }
+
+  predict(frames) {
+    if (!this.total || !frames || frames.length < 6) return null;
+    if (clipDisplacement(frames) < 0.35) return null;
+    const probe = framesToSequenceFeatures(frames);
+
+    let bestLabel = null;
+    let bestSim = -1;
+    for (const [label, vecs] of this.features) {
+      for (const vec of vecs) {
+        const sim = cosineSimilarity(probe, vec);
+        if (sim > bestSim) {
+          bestSim = sim;
+          bestLabel = label;
+        }
+      }
+    }
+    if (!bestLabel || bestSim < SEQ_MATCH_SIMILARITY) return null;
+    return { label: bestLabel, confidence: bestSim };
+  }
+
+  clear(label) {
+    if (label) {
+      this.clips.delete(label);
+      this.features.delete(label);
+    } else {
+      this.clips.clear();
+      this.features.clear();
+    }
+    this.#save();
+  }
+
+  toJSONL() {
+    const lines = [];
+    for (const [label, list] of this.clips) {
+      for (const frames of list) {
+        lines.push(JSON.stringify({ label, type: "sequence", frames }));
+      }
+    }
+    return lines.join("\n") + (lines.length ? "\n" : "");
   }
 }

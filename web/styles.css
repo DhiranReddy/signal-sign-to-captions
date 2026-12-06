@@ -1000,6 +1000,35 @@ main {
   border-color: var(--danger);
 }
 
+.btn.is-active {
+  color: var(--accent-lime-ink);
+  background: var(--accent-lime);
+  border-color: transparent;
+}
+
+.btn.is-recording {
+  color: #fff;
+  background: #b91c1c;
+  border-color: transparent;
+}
+
+.btn-motion-rec {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.history-speaker {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent-ice);
+  background: rgba(125, 211, 252, 0.16);
+  border-radius: 999px;
+}
+
 .btn-xs {
   min-block-size: 28px;
   padding: 4px 10px;

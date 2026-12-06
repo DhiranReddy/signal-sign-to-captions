@@ -12,8 +12,8 @@ import {
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=21";
-import { MotionTracker } from "./motion.js?v=21";
+} from "./geometry.js?v=22";
+import { MotionTracker } from "./motion.js?v=22";
 
 const WINDOW_MS = 850;
 const MIN_FRAMES = 6;
@@ -99,10 +99,11 @@ export function framesToSequenceFeatures(frames) {
 }
 
 export class SequenceClassifier {
-  constructor(spec = null) {
+  constructor(spec = null, customRecorder = null) {
     this.frames = [];
     this.cooldownUntil = 0;
     this.fallback = new MotionTracker();
+    this.customRecorder = customRecorder;
     this.labels = null;
     this.layers = null;
     this.mean = null;
@@ -224,6 +225,21 @@ export class SequenceClassifier {
 
     if (now < this.cooldownUntil || this.frames.length < MIN_FRAMES) {
       return null;
+    }
+
+    if (this.customRecorder?.total) {
+      const custom = this.customRecorder.predict(this.frames);
+      if (custom) {
+        const usedTwoHands = this.frames.some((f) => f.twoHands);
+        this.cooldownUntil = now + COOLDOWN_MS;
+        this.frames.length = 0;
+        return {
+          label: custom.label,
+          confidence: custom.confidence,
+          source: "sequence-custom",
+          twoHands: usedTwoHands,
+        };
+      }
     }
 
     const feats = framesToSequenceFeatures(this.frames);

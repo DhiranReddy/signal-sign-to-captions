@@ -18,7 +18,7 @@ globalThis.localStorage = {
   clear: () => store.clear(),
 };
 
-const { Calibration, MIN_SAMPLES, MAX_SAMPLES } = await import(
+const { Calibration, SequenceRecorder, MIN_SAMPLES, MAX_SAMPLES } = await import(
   "../src/calibration.js"
 );
 const { landmarksToFeatures } = await import("../src/features.js");
@@ -261,4 +261,39 @@ test("custom phrase shortcuts create, persist, round-trip JSONL, and predict cle
   assert.equal(imported.deleteCustomPhrase(res1.label), true);
   assert.equal(imported.isCustom(res1.label), false);
   assert.equal(imported.countFor(res1.label), 0);
+});
+
+test("SequenceRecorder records, persists, predicts custom motion trajectories, and exports JSONL", () => {
+  store.clear();
+  const sr = new SequenceRecorder();
+  const clip = Array.from({ length: 8 }, (_, k) => ({
+    t: 1000 + k * 70,
+    ix: 440 + k * 14,
+    iy: 300 - k * 10,
+    px: 520 + k * 10,
+    py: 330,
+    wx: 480 + k * 10,
+    wy: 460,
+    palm: 100,
+    states: ["curled", "extended", "curled", "curled", "curled"],
+    twoHands: false,
+    dx2: 0,
+    dy2: 0,
+    tipDist: 0,
+  }));
+
+  assert.equal(sr.addClip("CUSTOM_SWIPE", clip), true);
+  assert.equal(sr.countFor("CUSTOM_SWIPE"), 1);
+
+  const reloaded = new SequenceRecorder();
+  const hit = reloaded.predict(clip);
+  assert.ok(hit);
+  assert.equal(hit.label, "CUSTOM_SWIPE");
+  assert.ok(hit.confidence >= 0.95);
+
+  // Stationary pose must be rejected
+  const still = clip.map((f) => ({ ...f, ix: 440, iy: 300, px: 520, wx: 480 }));
+  assert.equal(reloaded.predict(still), null);
+
+  assert.match(reloaded.toJSONL(), /"type":"sequence"/);
 });

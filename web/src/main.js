@@ -15,25 +15,34 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=21";
-import { SpellCorrector, WordProcessor } from "./words.js?v=21";
-import { Speaker } from "./speech.js?v=21";
+} from "./classifier.js?v=22";
+import { SpellCorrector, WordProcessor } from "./words.js?v=22";
+import { Speaker } from "./speech.js?v=22";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=22";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=22";
+import { Recognizer } from "./recognizer.js?v=22";
+import { SequenceClassifier } from "./sequence.js?v=22";
+import { sfx } from "./audio.js?v=22";
 import {
-  groupLabels, shapeFor, MOTION_LETTERS, DYNAMIC_SIGNS, TWO_HAND_SIGNS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
-} from "./guide.js?v=21";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=21";
-import { Calibration, MIN_SAMPLES } from "./calibration.js?v=21";
-import { Recognizer } from "./recognizer.js?v=21";
-import { SequenceClassifier } from "./sequence.js?v=21";
-import { sfx } from "./audio.js?v=21";
+  INDEX_TIP,
+  PINKY_TIP,
+  WRIST,
+  fingerStates,
+  palmSize,
+} from "./geometry.js?v=22";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=21";
-import { coachFeedback, PracticeSession } from "./practice.js?v=21";
+} from "./commands.js?v=22";
+import { coachFeedback, PracticeSession } from "./practice.js?v=22";
+import { renderHand, hasDiagram } from "./handshape.js?v=22";
+import { GestureGuideController } from "./ui-guide.js?v=22";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=22";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=22";
+import { translatePhrase, translateText } from "./translate.js?v=22";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -81,7 +90,7 @@ const HAND_CONNECTIONS = [
 ];
 
 /** Bump when the exported model changes, so browsers refetch it. */
-const ASSET_VERSION = "3";
+const ASSET_VERSION = "4";
 const CHANNEL = "signal-captions";
 const HOLD_CIRCUMFERENCE = 128.8;
 const STORAGE_KEY = "signal.settings.v1";
@@ -106,19 +115,19 @@ const dom = Object.fromEntries(
     "hud", "fps-pill", "mode-pill", "readout", "readout-label", "readout-pct",
     "readout-meter", "readout-meta", "readout-source", "readout-alt",
     "hold", "hold-fill", "hold-text",
-    "caption", "suggestions", "caption-sub", "correction", "speak-all-btn",
+    "caption", "suggestions", "caption-sub", "correction", "mic-btn", "speak-all-btn", "pip-btn",
     "history", "download-btn", "export-format", "session-stats",
     "mode-hint", "model-toggle", "hold-range", "hold-out", "pause-range", "pause-out",
-    "speak-toggle", "voice-fields", "voice-select", "rate-range", "rate-out",
+    "lang-select", "speak-toggle", "voice-fields", "voice-select", "rate-range", "rate-out",
     "voice-test-btn", "pitch-range", "pitch-out",
     "voice-hint",
-    "space-btn", "undo-btn", "back-btn", "copy-btn", "clear-btn", "present-btn",
+    "space-btn", "undo-btn", "back-btn", "copy-btn", "clip-btn", "clear-btn", "present-btn",
     "camera-field", "camera-select", "camera-toggle-btn", "skeleton-toggle", "mirror-toggle",
     "status-model", "status-labels", "status-camera",
     "guide-btn", "guide-dialog", "guide-close", "guide-search", "guide-groups",
-    "calib-select", "calib-record", "calib-forget", "calib-delete-custom",
+    "calib-select", "calib-record", "calib-record-motion", "calib-forget", "calib-delete-custom",
     "calib-status", "calib-meter", "calib-progress", "calib-hint", "calib-summary",
-    "calib-export", "calib-import", "calib-file",
+    "calib-export", "seq-export", "calib-import", "calib-file",
     "custom-phrase-input", "custom-phrase-add", "shortcut-presets",
     "coach-summary", "coach-deck", "coach-toggle", "coach-skip", "coach-card",
     "coach-target", "coach-howto", "coach-diagram", "coach-feedback", "coach-teach-btn",
@@ -134,6 +143,7 @@ const defaults = {
   mode: MODE_ALL,
   holdMs: 330,
   pauseMs: 730,
+  lang: "en",
   speak: false,
   sfx: true,
   commands: true,
@@ -170,6 +180,11 @@ const state = {
   recognizer: null,
   words: null,
   speaker: new Speaker(),
+  pip: new FloatingCaptionWindow(),
+  clipRecorder: new CaptionedClipRecorder(),
+  sessionStore: new SessionStore(),
+  speechListener: null,
+  guide: null,
   stream: null,
   running: false,
   currentLabel: null,
@@ -183,11 +198,13 @@ const state = {
   entries: [],
   sessionStartTime: null,
   calibration: new Calibration(),
+  sequences: new SequenceRecorder(),
   practice: new PracticeSession(),
   practicing: false,
   coachLockUntil: 0,
   coachTimer: null,
   recording: null,
+  motionRecording: null,
   neutralSince: null,
   cmdCurrent: null,
   cmdHoldStart: 0,
@@ -271,6 +288,7 @@ async function loadAssets() {
     minTrackingConfidence: 0.6,
   });
 
+  sequence.customRecorder = state.sequences;
   state.classifier = classifier;
   state.recognizer = new Recognizer({
     classifier,
@@ -280,6 +298,7 @@ async function loadAssets() {
   state.recognizer.useModel = settings.useModel;
   state.recognizer.setMode(settings.mode);
   state.words = new WordProcessor(corrector, { pauseMs: settings.pauseMs });
+  restoreSavedSession();
 
   setStatus(
     dom.statusModel,
@@ -302,235 +321,22 @@ function syncVocabularyUI(selectedLabel = null) {
     customCount ? `${VOCABULARY.length} + ${customCount} custom` : `${VOCABULARY.length} gestures`,
   );
   const vocab = fullVocabulary();
-  buildGuide(vocab);
+  state.guide?.build(vocab);
   buildCalibrationPicker(vocab, selectedLabel);
 }
 
-/* ---------------------------------------------------------------- guide */
-
-let guideGroups = [];
-
-function buildGuide(labels) {
-  guideGroups = groupLabels(labels).map((group) => ({
-    title: group.title,
-    items: group.items.map((label) => ({
-      label,
-      text: labelToText(label),
-      shape: shapeFor(label) || (state.calibration.isCustom(label) ? "Custom call shortcut — personalized hand pose" : null),
-      motion: MOTION_LETTERS.has(label) || DYNAMIC_SIGNS.has(label),
-      twoHands: TWO_HAND_SIGNS.has(label),
-      confusable: CONFUSABLE.has(label),
-      reason: PHRASE_REASONS[label] || null,
-    })),
-  }));
-  renderGuide(dom.guideSearch?.value || "");
-}
-
-function flagEl(text, title) {
-  const flag = document.createElement("span");
-  flag.className = "guide-flag";
-  flag.textContent = text;
-  flag.title = title;
-  return flag;
-}
-
-/**
- * One guide entry: a button that expands to show how the shape is formed.
- * The diagram is built on first open so the dialog does not construct 36 SVGs
- * before anyone asks for one.
- */
-function guideRow(item) {
-  const row = document.createElement("div");
-  row.className = "guide-item";
-
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "guide-trigger";
-  button.setAttribute("aria-expanded", "false");
-
-  const key = document.createElement("span");
-  key.className = "guide-key";
-  key.textContent = item.label.length === 1 ? item.label : item.text;
-
-  const desc = document.createElement("span");
-  desc.className = "guide-desc";
-  desc.textContent = item.shape || item.text;
-  if (item.twoHands) {
-    desc.append(flagEl("2-hand", "Uses both hands moving together — tracked by the Sequence NN."));
-  }
-  if (item.motion) {
-    desc.append(flagEl("motion", "Needs movement — held still it reads as another sign."));
-  }
-  if (item.confusable) {
-    desc.append(flagEl("similar", "Differs from a nearby gesture by one finger."));
-  }
-
-  const chevron = document.createElement("span");
-  chevron.className = "guide-chevron";
-  chevron.setAttribute("aria-hidden", "true");
-  chevron.textContent = "›";
-
-  button.append(key, desc, chevron);
-
-  const panel = document.createElement("div");
-  panel.className = "guide-detail";
-  panel.hidden = true;
-
-  let built = false;
-  button.addEventListener("click", () => {
-    const open = !panel.hidden;
-    // Accordion: only one entry expanded at a time keeps the dialog scannable.
-    for (const other of dom.guideGroups.querySelectorAll(".guide-detail")) {
-      other.hidden = true;
+function restoreSavedSession() {
+  const saved = state.sessionStore.load();
+  if (!saved || !state.words) return;
+  state.words.transcript = saved.transcript || "";
+  state.entries = saved.entries || [];
+  state.sessionStartTime = saved.sessionStartTime || null;
+  if (state.entries.length) {
+    dom.history.replaceChildren();
+    for (const entry of state.entries) {
+      appendHistoryDOM(entry);
     }
-    for (const other of dom.guideGroups.querySelectorAll(".guide-trigger")) {
-      other.setAttribute("aria-expanded", "false");
-      other.classList.remove("open");
-    }
-    if (open) return;
-
-    if (!built) {
-      buildGuideDetail(panel, item);
-      built = true;
-    }
-    panel.hidden = false;
-    button.setAttribute("aria-expanded", "true");
-    button.classList.add("open");
-    panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  });
-
-  row.append(button, panel);
-  return row;
-}
-
-function buildGuideDetail(panel, item) {
-  const diagram = document.createElement("div");
-  diagram.className = "hand-figure";
-  const svg = hasDiagram(item.label) ? renderHand(item.label) : null;
-  if (svg) {
-    diagram.append(svg);
-  } else {
-    const fallback = document.createElement("span");
-    fallback.className = "hand-missing";
-    fallback.textContent = "No diagram for this phrase yet";
-    diagram.append(fallback);
-  }
-
-  const body = document.createElement("div");
-  body.className = "hand-body";
-
-  const how = document.createElement("p");
-  how.className = "hand-how";
-  how.textContent = item.shape || item.text;
-  body.append(how);
-
-  if (item.reason) {
-    const why = document.createElement("p");
-    why.className = "hand-why";
-    why.textContent = item.reason;
-    body.append(why);
-  }
-
-  const steps = document.createElement("ol");
-  steps.className = "hand-steps";
-  for (const line of [
-    `Face your palm to the camera and form the shape above.`,
-    `Hold steady until the ring around the gesture closes.`,
-    item.label.length === 1
-      ? `It joins the current word; pause to commit and auto-correct it.`
-      : `It is written as a whole phrase straight away.`,
-  ]) {
-    const li = document.createElement("li");
-    li.textContent = line;
-    steps.append(li);
-  }
-  body.append(steps);
-
-  if (item.motion) {
-    body.append(
-      calloutEl(
-        "Motion sign",
-        `${item.text} is drawn in the air — motion tracking detects the trajectory automatically after ~0.5s.`,
-      ),
-    );
-  }
-
-  const clash = COLLISIONS[item.label];
-  if (clash) {
-    body.append(
-      calloutEl(
-        `Looks like ${clash.with.join(", ")}`,
-        `${clash.why} Switch the recognition mode to Letters or Words to rule out
-         the other category.`,
-      ),
-    );
-  }
-
-  const teachBtn = document.createElement("button");
-  teachBtn.type = "button";
-  teachBtn.className = "btn btn-quiet btn-sm";
-  teachBtn.style.marginTop = "10px";
-  teachBtn.textContent = `Teach your hand “${item.text}”`;
-  teachBtn.addEventListener("click", () => {
-    activateTab("teach");
-    dom.calibSelect.value = item.label;
-    refreshCalibrationUI();
-    dom.guideDialog.close();
-    dom.calibSelect.scrollIntoView({ block: "center", behavior: "smooth" });
-    dom.calibSelect.focus();
-    toast(state.running ? `Selected ${item.text} — click Record when ready` : `Selected ${item.text} — enable camera to record`);
-  });
-  body.append(teachBtn);
-
-  panel.append(diagram, body);
-}
-
-function calloutEl(title, text) {
-  const box = document.createElement("div");
-  box.className = "hand-callout";
-  const strong = document.createElement("strong");
-  strong.textContent = title;
-  const span = document.createElement("span");
-  span.textContent = text.replace(/\s+/g, " ").trim();
-  box.append(strong, span);
-  return box;
-}
-
-function renderGuide(query) {
-  const q = query.trim().toLowerCase();
-  dom.guideGroups.replaceChildren();
-  let shown = 0;
-
-  for (const group of guideGroups) {
-    const items = group.items.filter(
-      (item) =>
-        !q ||
-        item.label.toLowerCase().includes(q) ||
-        item.text.toLowerCase().includes(q) ||
-        (item.shape && item.shape.toLowerCase().includes(q)),
-    );
-    if (!items.length) continue;
-    shown += items.length;
-
-    const section = document.createElement("section");
-    section.className = "guide-group";
-    const heading = document.createElement("h3");
-    heading.textContent = `${group.title} · ${items.length}`;
-    const list = document.createElement("div");
-    list.className = "guide-list";
-
-    for (const item of items) {
-      list.append(guideRow(item));
-    }
-    section.append(heading, list);
-    dom.guideGroups.append(section);
-  }
-
-  if (!shown) {
-    const empty = document.createElement("p");
-    empty.className = "guide-none";
-    empty.textContent = `Nothing matches “${query}”.`;
-    dom.guideGroups.append(empty);
+    updateSessionStats();
   }
 }
 
@@ -784,6 +590,7 @@ function clearSessionTranscript() {
   state.lastCommitted = "";
   state.entries = [];
   state.sessionStartTime = null;
+  state.sessionStore.clear();
   updateSessionStats();
   dom.history.replaceChildren(emptyHistoryRow());
   sfx.playClear();
@@ -939,11 +746,24 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
     captureSample(pixels, handedness, now);
   }
 
+  if (landmarks && state.motionRecording) {
+    captureMotionFrame(landmarks, handedness, secondaryLandmarks, now);
+  }
+
   // Recording should not also be typing.
-  if (state.recording) {
-    dom.readoutLabel.textContent = `Recording ${labelToText(state.recording.label)}`;
-    dom.readoutPct.textContent = `${state.recording.taken} / ${RECORD_TARGET}`;
-    dom.readoutMeter.style.width = `${(state.recording.taken / RECORD_TARGET) * 100}%`;
+  if (state.recording || state.motionRecording) {
+    const activeRec = state.recording || state.motionRecording;
+    dom.readoutLabel.textContent = state.motionRecording
+      ? `Motion: ${labelToText(activeRec.label)}`
+      : `Recording ${labelToText(activeRec.label)}`;
+    if (state.recording) {
+      dom.readoutPct.textContent = `${state.recording.taken} / ${RECORD_TARGET}`;
+      dom.readoutMeter.style.width = `${(state.recording.taken / RECORD_TARGET) * 100}%`;
+    } else {
+      const pct = Math.min(100, Math.round(((now - activeRec.startedAt) / 900) * 100));
+      dom.readoutPct.textContent = `${pct}%`;
+      dom.readoutMeter.style.width = `${pct}%`;
+    }
     if (dom.readoutMeta) dom.readoutMeta.hidden = true;
     dom.hold.hidden = true;
     return;
@@ -983,6 +803,7 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
     you: state.calibration.mode === "softmax-nn" ? "Personal NN" : "Your calibration",
     model: "Neural MLP",
     "sequence-nn": twoHands ? "2-Hand Sequence NN" : "Sequence NN",
+    "sequence-custom": twoHands ? "Your 2-Hand Motion" : "Your Motion",
     motion: "Motion tracker",
     rules: "Shape rules",
   };
@@ -1000,7 +821,7 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
   }
   words.setPreview(text);
 
-  if (source === "motion" || source === "sequence-nn") {
+  if (source === "motion" || source === "sequence-nn" || source === "sequence-custom") {
     if (now >= state.cooldownUntil) {
       commitRecognizedGesture(label, text, category, now);
     }
@@ -1057,7 +878,8 @@ function commitRecognizedGesture(label, text, category, now) {
     return;
   }
 
-  state.words.addGesture(text, category);
+  const finalText = category === "phrase" ? translatePhrase(text, settings.lang) : text;
+  state.words.addGesture(finalText, category);
   state.lastCommitted = text;
   state.currentLabel = null;
   sfx.playLock();
@@ -1125,30 +947,51 @@ function commitFeedback(word) {
   addHistory(word);
 }
 
-function addHistory(word) {
+function appendHistoryDOM(entry) {
+  const li = document.createElement("li");
+  const w = document.createElement("span");
+  w.className = "history-word";
+  if (entry.speaker === "Caller") {
+    const badge = document.createElement("span");
+    badge.className = "history-speaker";
+    badge.textContent = "Caller";
+    w.append(badge, document.createTextNode(entry.word));
+  } else {
+    w.textContent = entry.word;
+  }
+  const t = document.createElement("span");
+  t.className = "history-time";
+  t.textContent = entry.time;
+  li.append(w, t);
+  dom.history.append(li);
+}
+
+function addHistory(word, speaker = "You") {
   const time = new Date().toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
   });
   const timestampMs = Date.now();
-  state.entries.push({ word, time, timestampMs });
+  const entry = { word, time, timestampMs, speaker };
+  state.entries.push(entry);
 
   if (state.entries.length === 1) {
     dom.history.replaceChildren();
     state.sessionStartTime = timestampMs;
   }
-  const li = document.createElement("li");
-  const w = document.createElement("span");
-  w.className = "history-word";
-  w.textContent = word;
-  const t = document.createElement("span");
-  t.className = "history-time";
-  t.textContent = time;
-  li.append(w, t);
-  dom.history.append(li);
+  appendHistoryDOM(entry);
   dom.history.scrollTop = dom.history.scrollHeight;
   updateSessionStats();
+  saveSessionSnapshot();
+}
+
+function saveSessionSnapshot() {
+  state.sessionStore.save({
+    transcript: state.words?.transcript || "",
+    entries: state.entries,
+    sessionStartTime: state.sessionStartTime,
+  });
 }
 
 function updateSessionStats() {
@@ -1224,10 +1067,11 @@ function addCustomShortcut(rawText) {
 }
 
 function refreshCalibrationUI() {
-  const { calibration } = state;
+  const { calibration, sequences } = state;
   const label = dom.calibSelect.value;
   const isCustom = calibration.isCustom(label);
   const count = label ? calibration.countFor(label) : 0;
+  const seqCount = label ? sequences.countFor(label) : 0;
   const trained = calibration.trainedLabels.length;
   const nnAcc = calibration.neuralAccuracy;
 
@@ -1235,32 +1079,41 @@ function refreshCalibrationUI() {
     ? (nnAcc !== null
         ? `${trained} gestures · NN ${Math.round(nnAcc * 100)}%`
         : `${trained} gesture${trained === 1 ? "" : "s"} tuned`)
-    : "not calibrated";
+    : (sequences.total ? `${sequences.total} motion clip${sequences.total === 1 ? "" : "s"}` : "not calibrated");
 
-  dom.calibForget.disabled = count === 0 || Boolean(state.recording);
+  const busy = Boolean(state.recording || state.motionRecording);
+  dom.calibForget.disabled = (count === 0 && seqCount === 0) || busy;
   dom.calibExport.disabled = calibration.total === 0;
-  dom.calibRecord.disabled = !state.running || Boolean(state.recording);
+  if (dom.seqExport) dom.seqExport.disabled = sequences.total === 0;
+  dom.calibRecord.disabled = !state.running || busy;
+  if (dom.calibRecordMotion) dom.calibRecordMotion.disabled = !state.running || busy;
   if (dom.calibDeleteCustom) {
-    dom.calibDeleteCustom.hidden = !isCustom || Boolean(state.recording);
+    dom.calibDeleteCustom.hidden = !isCustom || busy;
   }
 
   for (const option of dom.calibSelect.options) {
     const n = calibration.countFor(option.value);
+    const sn = sequences.countFor(option.value);
     const base = labelToText(option.value);
-    option.textContent = n ? `${base} — ${n} sample${n === 1 ? "" : "s"}` : base;
+    const parts = [];
+    if (n) parts.push(`${n} pose${n === 1 ? "" : "s"}`);
+    if (sn) parts.push(`${sn} motion${sn === 1 ? "" : "s"}`);
+    option.textContent = parts.length ? `${base} — ${parts.join(", ")}` : base;
   }
   dom.calibSelect.value = label;
 
-  if (state.recording) return;
+  if (busy) return;
 
   if (!state.running) {
     dom.calibHint.textContent = isCustom
-      ? "Custom shortcut ready — enable camera to record its hand shape."
-      : "Enable the camera to record samples.";
-  } else if (!count) {
+      ? "Custom shortcut ready — enable camera to record its pose or motion."
+      : "Enable the camera to record pose samples or custom motion clips.";
+  } else if (!count && !seqCount) {
     dom.calibHint.textContent = isCustom
-      ? `Hold any distinct hand shape for “${labelToText(label)}” and record ${RECORD_TARGET} samples.`
-      : `No samples yet. Hold the shape and record ${RECORD_TARGET} of them.`;
+      ? `Hold a hand shape for “${labelToText(label)}” (${RECORD_TARGET} poses) or record a 0.9s motion.`
+      : `No samples yet. Record ${RECORD_TARGET} steady poses or a 0.9s motion trajectory.`;
+  } else if (seqCount > 0 && !count) {
+    dom.calibHint.textContent = `${seqCount} motion clip${seqCount === 1 ? "" : "s"} active in Sequence matcher.`;
   } else if (count < MIN_SAMPLES) {
     dom.calibHint.textContent =
       `${count} recorded — ${MIN_SAMPLES - count} more before it is used.`;
@@ -1270,17 +1123,90 @@ function refreshCalibrationUI() {
 }
 
 function startRecording() {
-  if (!state.running || state.recording) return;
+  if (!state.running || state.recording || state.motionRecording) return;
   const label = dom.calibSelect.value;
   if (!label) return;
 
   state.recording = { label, taken: 0, lastAt: 0, failed: false };
   dom.calibStatus.hidden = false;
   dom.calibRecord.disabled = true;
+  if (dom.calibRecordMotion) dom.calibRecordMotion.disabled = true;
   dom.calibForget.disabled = true;
   dom.calibHint.textContent =
     `Hold ${labelToText(label)} steady, moving your hand slightly between samples.`;
   updateRecordingMeter();
+}
+
+function startMotionRecording() {
+  if (!state.running || state.recording || state.motionRecording) return;
+  const label = dom.calibSelect.value;
+  if (!label) return;
+
+  state.motionRecording = { label, startedAt: performance.now(), frames: [] };
+  dom.calibStatus.hidden = false;
+  dom.calibRecord.disabled = true;
+  if (dom.calibRecordMotion) dom.calibRecordMotion.disabled = true;
+  dom.calibForget.disabled = true;
+  dom.calibProgress.textContent = "0.9s";
+  dom.calibMeter.style.width = "0%";
+  dom.calibHint.textContent = `Perform the motion for ${labelToText(label)} smoothly now…`;
+}
+
+function captureMotionFrame(landmarks, handedness, secondaryLandmarks, now) {
+  const rec = state.motionRecording;
+  if (!rec) return;
+  const w = dom.overlay.width;
+  const h = dom.overlay.height;
+  const pixels = landmarks.map((p) => ({ x: p.x * w, y: p.y * h }));
+  const palm = palmSize(pixels);
+  if (palm >= 8) {
+    const states = fingerStates(pixels, handedness);
+    const wrist = pixels[WRIST];
+    const indexTip = pixels[INDEX_TIP];
+    const pinkyTip = pixels[PINKY_TIP];
+    const twoHands = Boolean(secondaryLandmarks && secondaryLandmarks.length >= 21);
+    let dx2 = 0;
+    let dy2 = 0;
+    let tipDist = 0;
+    if (twoHands) {
+      const sPix = secondaryLandmarks.map((p) => ({ x: p.x * w, y: p.y * h }));
+      dx2 = sPix[WRIST].x - wrist.x;
+      dy2 = sPix[WRIST].y - wrist.y;
+      tipDist = Math.hypot(sPix[INDEX_TIP].x - indexTip.x, sPix[INDEX_TIP].y - indexTip.y);
+    }
+    rec.frames.push({
+      t: now,
+      ix: indexTip.x,
+      iy: indexTip.y,
+      px: pinkyTip.x,
+      py: pinkyTip.y,
+      wx: wrist.x,
+      wy: wrist.y,
+      palm,
+      states,
+      twoHands,
+      dx2,
+      dy2,
+      tipDist,
+    });
+  }
+
+  const pct = Math.min(100, Math.round(((now - rec.startedAt) / 900) * 100));
+  dom.calibMeter.style.width = `${pct}%`;
+  dom.calibProgress.textContent = `${((now - rec.startedAt) / 1000).toFixed(1)}s`;
+
+  if (now - rec.startedAt >= 900) {
+    state.motionRecording = null;
+    dom.calibStatus.hidden = true;
+    const saved = state.sequences.addClip(rec.label, rec.frames);
+    state.recognizer?.reset();
+    refreshCalibrationUI();
+    toast(
+      saved
+        ? `Saved custom motion clip for ${labelToText(rec.label)}`
+        : "Not enough motion frames — keep your hand inside the frame",
+    );
+  }
 }
 
 function captureSample(pixels, handedness, now) {
@@ -1379,6 +1305,8 @@ function render(now = performance.now()) {
   }
 
   state.channel?.postMessage({ text: committed, live: buffer });
+  state.pip.update({ text: committed, live: buffer });
+  saveSessionSnapshot();
 }
 
 function acceptSuggestion(word) {
@@ -1439,6 +1367,10 @@ function applySettingsToUI() {
 
   dom.modelToggle.checked = settings.useModel;
   if (dom.commandsToggle) dom.commandsToggle.checked = settings.commands !== false;
+  if (dom.langSelect) {
+    dom.langSelect.value = settings.lang || "en";
+    state.speaker.setLanguage(settings.lang || "en");
+  }
   dom.speakToggle.checked = settings.speak;
   if (dom.sfxToggle) {
     dom.sfxToggle.checked = settings.sfx !== false;
@@ -1480,94 +1412,17 @@ async function copyTranscript() {
   }
 }
 
-function formatTimestampVTT(ms) {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const millis = Math.floor(ms % 1000);
-  const pad = (n, z = 2) => String(n).padStart(z, "0");
-  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}.${pad(millis, 3)}`;
-}
-
-function formatTimestampSRT(ms) {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const millis = Math.floor(ms % 1000);
-  const pad = (n, z = 2) => String(n).padStart(z, "0");
-  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)},${pad(millis, 3)}`;
-}
-
-function buildVTT(text, entries, startTime) {
-  const lines = ["WEBVTT - Signal Gesture Transcript", ""];
-  const t0 = startTime || (entries.length ? entries[0].timestampMs : Date.now());
-  entries.forEach((entry, i) => {
-    const startMs = Math.max(0, (entry.timestampMs || Date.now()) - t0);
-    const endMs = startMs + 2000;
-    lines.push(String(i + 1));
-    lines.push(`${formatTimestampVTT(startMs)} --> ${formatTimestampVTT(endMs)}`);
-    lines.push(entry.word);
-    lines.push("");
-  });
-  return lines.join("\n");
-}
-
-function buildSRT(text, entries, startTime) {
-  const lines = [];
-  const t0 = startTime || (entries.length ? entries[0].timestampMs : Date.now());
-  entries.forEach((entry, i) => {
-    const startMs = Math.max(0, (entry.timestampMs || Date.now()) - t0);
-    const endMs = startMs + 2000;
-    lines.push(String(i + 1));
-    lines.push(`${formatTimestampSRT(startMs)} --> ${formatTimestampSRT(endMs)}`);
-    lines.push(entry.word);
-    lines.push("");
-  });
-  return lines.join("\n");
-}
-
 function downloadTranscript() {
   const text = transcriptText();
-  if (!text) return toast("Nothing to download yet");
+  if (!text && !state.entries.length) return toast("Nothing to download yet");
 
   const format = dom.exportFormat?.value || "txt";
-  let content = "";
-  let mime = "text/plain;charset=utf-8";
-  const filename = `signal-transcript-${Date.now()}.${format}`;
-
-  if (format === "vtt") {
-    mime = "text/vtt;charset=utf-8";
-    content = buildVTT(text, state.entries, state.sessionStartTime);
-  } else if (format === "srt") {
-    mime = "application/x-subrip;charset=utf-8";
-    content = buildSRT(text, state.entries, state.sessionStartTime);
-  } else if (format === "json") {
-    mime = "application/json;charset=utf-8";
-    content = JSON.stringify(
-      {
-        application: "Signal",
-        exportedAt: new Date().toISOString(),
-        transcript: text,
-        totalWords: state.entries.length,
-        entries: state.entries,
-      },
-      null,
-      2,
-    );
-  } else {
-    const lines = [
-      `Signal transcript — ${new Date().toLocaleString()}`,
-      "",
-      text,
-      "",
-      "Word log",
-      ...state.entries.map((e) => `  ${e.time}  ${e.word}`),
-    ];
-    content = lines.join("\n");
-  }
-
+  const { mime, filename, content } = buildTranscriptDownload(
+    format,
+    text,
+    state.entries,
+    state.sessionStartTime,
+  );
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -1576,6 +1431,22 @@ function downloadTranscript() {
   link.click();
   URL.revokeObjectURL(url);
   toast(`Exported as .${format.toUpperCase()}`);
+}
+
+async function openFloatingPip() {
+  const text = state.words?.transcript || "";
+  const live = state.words?.buffer || "";
+  if (FloatingCaptionWindow.supported) {
+    try {
+      await state.pip.open({ text, live });
+      toast("Captions pinned always-on-top");
+      return;
+    } catch {
+      /* Fall back cleanly to classic presenter window */
+    }
+  }
+  toast("Floating PiP unsupported here — opening Presenter window");
+  openPresenter();
 }
 
 function openPresenter() {
@@ -1675,10 +1546,59 @@ function wire() {
   dom.voiceTestBtn?.addEventListener("click", () => {
     state.speaker.testVoice();
   });
-  dom.speakAllBtn.addEventListener("click", () => {
+  dom.langSelect?.addEventListener("change", (e) => {
+    settings.lang = e.target.value || "en";
+    saveSettings();
+    state.speaker.setLanguage(settings.lang);
+    state.speechListener?.setLanguage(settings.lang);
+    populateVoices(state.speaker.voices);
+    toast(`Language set to ${e.target.selectedOptions?.[0]?.textContent || settings.lang}`);
+  });
+  dom.speakAllBtn.addEventListener("click", async () => {
     const text = transcriptText();
     if (!text) return toast("Nothing to read yet");
-    state.speaker.say(text);
+    const spoken = settings.lang !== "en" ? await translateText(text, settings.lang) : text;
+    state.speaker.say(spoken);
+  });
+  dom.pipBtn?.addEventListener("click", openFloatingPip);
+  dom.micBtn?.addEventListener("click", () => {
+    if (!SpeechListener.supported) {
+      toast("Speech recognition is unavailable in this browser");
+      return;
+    }
+    if (state.speechListener?.active) {
+      state.speechListener.stop();
+      toast("Caller microphone paused");
+    } else {
+      if (state.speechListener?.start()) toast("Listening to caller microphone…");
+    }
+  });
+  dom.clipBtn?.addEventListener("click", async () => {
+    if (!state.clipRecorder.recording) {
+      if (!state.running) return toast("Enable camera first to record a captioned clip");
+      const started = state.clipRecorder.start({
+        video: dom.video,
+        overlay: dom.overlay,
+        getMirror: () => settings.mirror,
+        getCaptionText: () => transcriptText(),
+      });
+      if (!started) return toast("Video clip recording is unsupported in this browser");
+      dom.clipBtn.textContent = "Save Clip";
+      dom.clipBtn.classList.add("is-recording");
+      toast("Recording captioned video clip…");
+    } else {
+      dom.clipBtn.textContent = "Record Clip";
+      dom.clipBtn.classList.remove("is-recording");
+      const blob = await state.clipRecorder.stopAndBuildBlob();
+      if (!blob || !blob.size) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `signal-clip-${Date.now()}.webm`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Saved captioned .webm video clip");
+    }
   });
 
   dom.spaceBtn.addEventListener("click", () => {
@@ -1755,6 +1675,19 @@ function wire() {
     toast(`Exported ${state.calibration.total} samples`);
   });
 
+  dom.seqExport?.addEventListener("click", () => {
+    const text = state.sequences.toJSONL();
+    if (!text) return toast("No motion clips recorded yet");
+    const blob = new Blob([text], { type: "application/jsonl" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "gesture_sequences.jsonl";
+    link.click();
+    URL.revokeObjectURL(url);
+    toast(`Exported ${state.sequences.total} motion clips`);
+  });
+
   dom.calibImport.addEventListener("click", () => dom.calibFile.click());
   dom.calibFile.addEventListener("change", async (event) => {
     const file = event.target.files?.[0];
@@ -1772,9 +1705,11 @@ function wire() {
 
   dom.calibSelect.addEventListener("change", refreshCalibrationUI);
   dom.calibRecord.addEventListener("click", startRecording);
+  dom.calibRecordMotion?.addEventListener("click", startMotionRecording);
   dom.calibForget.addEventListener("click", () => {
     const label = dom.calibSelect.value;
     state.calibration.clear(label);
+    state.sequences.clear(label);
     state.recognizer?.reset();
     refreshCalibrationUI();
     toast(`Forgot your samples for ${labelToText(label)}`);
@@ -1836,7 +1771,7 @@ function wire() {
 
   dom.guideBtn.addEventListener("click", () => dom.guideDialog.showModal());
   dom.guideClose.addEventListener("click", () => dom.guideDialog.close());
-  dom.guideSearch.addEventListener("input", (e) => renderGuide(e.target.value));
+  dom.guideSearch.addEventListener("input", (e) => state.guide?.render(e.target.value));
 
   let dialogPointerDownOutside = false;
   dom.guideDialog.addEventListener("pointerdown", (e) => {
@@ -1957,7 +1892,43 @@ function init() {
   }
 
   state.channel = new BroadcastChannel(CHANNEL);
+  state.guide = new GestureGuideController({
+    container: dom.guideGroups,
+    searchInput: dom.guideSearch,
+    isCustom: (label) => state.calibration.isCustom(label),
+    onSelectTeach: (item) => {
+      activateTab("teach");
+      dom.calibSelect.value = item.label;
+      refreshCalibrationUI();
+      dom.guideDialog.close();
+      dom.calibSelect.scrollIntoView({ block: "center", behavior: "smooth" });
+      dom.calibSelect.focus();
+      toast(
+        state.running
+          ? `Selected ${item.text} — click Record when ready`
+          : `Selected ${item.text} — enable camera to record`,
+      );
+    },
+  });
+  state.speechListener = new SpeechListener({
+    onPhrase: (spoken) => {
+      addHistory(spoken, "Caller");
+      toast(`Caller: ${spoken}`);
+    },
+    onError: (msg) => toast(msg),
+    onStateChange: (active) => {
+      if (!dom.micBtn) return;
+      dom.micBtn.classList.toggle("is-active", active);
+      dom.micBtn.setAttribute("aria-pressed", String(active));
+      dom.micBtn.textContent = active ? "Listening…" : "Listen (Mic)";
+    },
+  });
+  if (dom.micBtn && !SpeechListener.supported) {
+    dom.micBtn.disabled = true;
+    dom.micBtn.title = "Speech recognition is not supported in this browser";
+  }
   applySettingsToUI();
+  state.speechListener.setLanguage(settings.lang || "en");
   syncVocabularyUI();
   refreshCoachUI();
   wire();

@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 from src.landmark_features import landmarks_to_features  # noqa: E402
 from src.model_io import ModelError, load_model  # noqa: E402
 from src.profile_paths import model_path_for_profile  # noqa: E402
+from src.sequence_model import SEQUENCE_MODEL_PATH  # noqa: E402
 from tests.conftest import OPEN_PALM  # noqa: E402
 
 N_PROBES = 3000
@@ -102,7 +103,30 @@ def main() -> int:
               f"(limit {COLLAPSE_SHARE:.0%})")
 
     print(f"\n{verdict}")
-    return 0 if healthy else 1
+    if not healthy:
+        return 1
+
+    if SEQUENCE_MODEL_PATH.exists():
+        try:
+            seq_clf, seq_meta = load_model(SEQUENCE_MODEL_PATH)
+        except ModelError as exc:
+            print(f"\nsequence model error   : {exc}")
+            return 1
+        seq_acc = seq_meta.get("test_accuracy")
+        seq_ok = (
+            seq_clf.n_features_in_ == 128
+            and len(seq_clf.classes_) >= 4
+            and (seq_acc is None or seq_acc >= MIN_TEST_ACCURACY)
+        )
+        print(
+            f"\nsequence model         : {SEQUENCE_MODEL_PATH} "
+            f"({seq_clf.n_features_in_} feats, {len(seq_clf.classes_)} classes, "
+            f"acc={f'{seq_acc:.1%}' if seq_acc is not None else '?'})"
+        )
+        if not seq_ok:
+            print("SEQUENCE MODEL UNHEALTHY")
+            return 1
+    return 0
 
 
 if __name__ == "__main__":
