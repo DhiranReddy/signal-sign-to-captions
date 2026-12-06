@@ -2,8 +2,8 @@
  * Signal — Service Worker for offline capability & PWA caching
  */
 
-const CACHE_NAME = "signal-pwa-v17";
-const ASSET_VERSION = "25";
+const CACHE_NAME = "signal-pwa-v18";
+const ASSET_VERSION = "26";
 const MODEL_VERSION = "5";
 
 const PRECACHE_URLS = [

@@ -15,40 +15,40 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=25";
-import { SpellCorrector, WordProcessor } from "./words.js?v=25";
-import { Speaker } from "./speech.js?v=25";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=25";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=25";
-import { Recognizer } from "./recognizer.js?v=25";
-import { SequenceClassifier } from "./sequence.js?v=25";
-import { sfx } from "./audio.js?v=25";
+} from "./classifier.js?v=26";
+import { SpellCorrector, WordProcessor } from "./words.js?v=26";
+import { Speaker } from "./speech.js?v=26";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=26";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=26";
+import { Recognizer } from "./recognizer.js?v=26";
+import { SequenceClassifier } from "./sequence.js?v=26";
+import { sfx } from "./audio.js?v=26";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=25";
+} from "./geometry.js?v=26";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=25";
-import { coachFeedback, PracticeSession } from "./practice.js?v=25";
-import { renderHand, hasDiagram } from "./handshape.js?v=25";
-import { GestureGuideController } from "./ui-guide.js?v=25";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=25";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=25";
-import { translatePhrase, translateText } from "./translate.js?v=25";
+} from "./commands.js?v=26";
+import { coachFeedback, PracticeSession } from "./practice.js?v=26";
+import { renderHand, hasDiagram } from "./handshape.js?v=26";
+import { GestureGuideController } from "./ui-guide.js?v=26";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=26";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=26";
+import { translatePhrase, translateText } from "./translate.js?v=26";
 import {
   FrameBudgetMonitor,
   PERF_AUTO,
   formatTelemetryPill,
   formatTelemetryStatus,
-} from "./telemetry.js?v=25";
+} from "./telemetry.js?v=26";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -255,6 +255,7 @@ function applyTheme(theme) {
       isLight ? "Switch to obsidian dark theme" : "Switch to light theme",
     );
   }
+  state.channel?.postMessage({ type: "theme", theme: next });
 }
 
 function activateTab(tabName) {
@@ -1326,7 +1327,12 @@ function render(now = performance.now()) {
     }
   }
 
-  state.channel?.postMessage({ text: committed, live: buffer });
+  state.channel?.postMessage({
+    type: "caption",
+    text: committed,
+    live: buffer,
+    theme: settings.theme || "dark",
+  });
   state.pip.update({ text: committed, live: buffer });
   saveSessionSnapshot();
 }
@@ -1939,6 +1945,9 @@ function init() {
   }
 
   state.channel = new BroadcastChannel(CHANNEL);
+  state.channel.onmessage = (event) => {
+    if (event.data?.type === "ready") render();
+  };
   state.guide = new GestureGuideController({
     container: dom.guideGroups,
     searchInput: dom.guideSearch,
