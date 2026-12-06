@@ -15,34 +15,40 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=23";
-import { SpellCorrector, WordProcessor } from "./words.js?v=23";
-import { Speaker } from "./speech.js?v=23";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=23";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=23";
-import { Recognizer } from "./recognizer.js?v=23";
-import { SequenceClassifier } from "./sequence.js?v=23";
-import { sfx } from "./audio.js?v=23";
+} from "./classifier.js?v=24";
+import { SpellCorrector, WordProcessor } from "./words.js?v=24";
+import { Speaker } from "./speech.js?v=24";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=24";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=24";
+import { Recognizer } from "./recognizer.js?v=24";
+import { SequenceClassifier } from "./sequence.js?v=24";
+import { sfx } from "./audio.js?v=24";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=23";
+} from "./geometry.js?v=24";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=23";
-import { coachFeedback, PracticeSession } from "./practice.js?v=23";
-import { renderHand, hasDiagram } from "./handshape.js?v=23";
-import { GestureGuideController } from "./ui-guide.js?v=23";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=23";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=23";
-import { translatePhrase, translateText } from "./translate.js?v=23";
+} from "./commands.js?v=24";
+import { coachFeedback, PracticeSession } from "./practice.js?v=24";
+import { renderHand, hasDiagram } from "./handshape.js?v=24";
+import { GestureGuideController } from "./ui-guide.js?v=24";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=24";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=24";
+import { translatePhrase, translateText } from "./translate.js?v=24";
+import {
+  FrameBudgetMonitor,
+  PERF_AUTO,
+  formatTelemetryPill,
+  formatTelemetryStatus,
+} from "./telemetry.js?v=24";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -122,8 +128,8 @@ const dom = Object.fromEntries(
     "voice-test-btn", "pitch-range", "pitch-out",
     "voice-hint",
     "space-btn", "undo-btn", "back-btn", "copy-btn", "clip-btn", "clear-btn", "present-btn",
-    "camera-field", "camera-select", "camera-toggle-btn", "skeleton-toggle", "mirror-toggle",
-    "status-model", "status-labels", "status-camera",
+    "camera-field", "camera-select", "camera-toggle-btn", "perf-select", "skeleton-toggle", "mirror-toggle",
+    "status-model", "status-labels", "status-camera", "status-latency",
     "guide-btn", "guide-dialog", "guide-close", "guide-search", "guide-groups",
     "calib-select", "calib-record", "calib-record-motion", "calib-forget", "calib-delete-custom",
     "calib-status", "calib-meter", "calib-progress", "calib-hint", "calib-summary",
@@ -152,6 +158,7 @@ const defaults = {
   pitch: 1,
   skeleton: true,
   mirror: true,
+  perfMode: PERF_AUTO,
   cameraId: null,
   useModel: true,
 };
@@ -192,7 +199,8 @@ const state = {
   cooldownUntil: 0,
   lastCommitted: "",
   lastVideoTime: -1,
-  frameTimes: [],
+  telemetry: new FrameBudgetMonitor(),
+  telemetryTicks: 0,
   channel: null,
   presenter: null,
   entries: [],
@@ -426,6 +434,8 @@ function stopCamera() {
   dom.startBtn.disabled = false;
   dom.startBtn.textContent = "Resume camera";
   setStatus(dom.statusCamera, "paused");
+  state.telemetry.reset();
+  if (dom.statusLatency) setStatus(dom.statusLatency, "idle");
   if (dom.cameraToggleBtn) dom.cameraToggleBtn.textContent = "Resume camera";
   state.recognizer?.reset();
   refreshCalibrationUI();
@@ -546,19 +556,24 @@ function selectHands(result) {
   };
 }
 
+function updateLatencyStatus(snap) {
+  if (!dom.statusLatency) return;
+  const formatted = formatTelemetryStatus(snap);
+  setStatus(dom.statusLatency, formatted.text, formatted.kind);
+}
+
 function loop() {
   if (!state.running) return;
   const now = performance.now();
   const { video, overlay } = dom;
 
-  if (video.readyState >= 2 && video.currentTime !== state.lastVideoTime) {
+  if (
+    video.readyState >= 2 &&
+    video.currentTime !== state.lastVideoTime &&
+    state.telemetry.shouldProcess(now)
+  ) {
     state.lastVideoTime = video.currentTime;
-
-    state.frameTimes.push(now);
-    while (state.frameTimes.length && now - state.frameTimes[0] > 1000) {
-      state.frameTimes.shift();
-    }
-    dom.fpsPill.textContent = `${state.frameTimes.length} fps`;
+    const inferStart = performance.now();
 
     const result = state.landmarker.detectForVideo(video, now);
     const {
@@ -580,6 +595,13 @@ function loop() {
     }
 
     step(landmarks, handedness, now, secondaryLandmarks, secondaryHandedness);
+
+    const snap = state.telemetry.record(now, performance.now() - inferStart);
+    dom.fpsPill.textContent = formatTelemetryPill(snap);
+    state.telemetryTicks = (state.telemetryTicks + 1) % 8;
+    if (state.telemetryTicks === 1) {
+      updateLatencyStatus(snap);
+    }
   }
 
   requestAnimationFrame(loop);
@@ -1364,6 +1386,10 @@ function applySettingsToUI() {
   dom.skeletonToggle.checked = settings.skeleton;
   dom.mirrorToggle.checked = settings.mirror;
   dom.viewport.classList.toggle("mirrored", settings.mirror);
+  const perfMode = state.telemetry.setMode(settings.perfMode);
+  settings.perfMode = perfMode;
+  if (dom.perfSelect) dom.perfSelect.value = perfMode;
+  updateLatencyStatus(state.telemetry.snapshot());
 
   dom.modelToggle.checked = settings.useModel;
   if (dom.commandsToggle) dom.commandsToggle.checked = settings.commands !== false;
@@ -1632,6 +1658,18 @@ function wire() {
     settings.mirror = e.target.checked;
     dom.viewport.classList.toggle("mirrored", settings.mirror);
     saveSettings();
+  });
+  dom.perfSelect?.addEventListener("change", (e) => {
+    settings.perfMode = state.telemetry.setMode(e.target.value);
+    updateLatencyStatus(state.telemetry.snapshot());
+    saveSettings();
+    const label =
+      settings.perfMode === "eco"
+        ? "Battery saver (15 fps)"
+        : settings.perfMode === "full"
+          ? "Full speed"
+          : "Auto adaptive";
+    toast(`Frame budget: ${label}`);
   });
   dom.cameraSelect.addEventListener("change", (e) => {
     settings.cameraId = e.target.value;

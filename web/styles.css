@@ -1290,6 +1290,14 @@ html[data-theme="light"] .status dd.ok {
   color: var(--danger);
 }
 
+.status dd.warn {
+  color: #f5b942;
+}
+
+html[data-theme="light"] .status dd.warn {
+  color: #b45309;
+}
+
 /* ------------------------------------------------------------ dialog */
 
 dialog {
