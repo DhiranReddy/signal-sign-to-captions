@@ -14,7 +14,7 @@
  * exactly as the Python pipeline does with its pixel-space tuples.
  */
 
-import { landmarksToFeatures } from "./features.js?v=18";
+import { landmarksToFeatures } from "./features.js?v=19";
 
 const STORAGE_KEY = "signal.calibration.v2";
 const CUSTOM_STORAGE_KEY = "signal.custom_phrases.v1";

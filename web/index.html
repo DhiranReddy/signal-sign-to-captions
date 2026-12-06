@@ -23,7 +23,7 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=18" />
+    <link rel="stylesheet" href="./styles.css?v=19" />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230e151d'/><rect x='5' y='11' width='3' height='10' rx='1.5' fill='%23d6ffac'/><rect x='11' y='6' width='4' height='20' rx='2' fill='%23e3f5ff'/><rect x='18' y='4' width='4' height='24' rx='2' fill='%23d6ffac'/><rect x='25' y='9' width='3' height='14' rx='1.5' fill='%23a9c5db'/></svg>"
@@ -218,6 +218,15 @@
               Trained A–Z neural network (96.6% held-out accuracy). J, Z, Wave, Goodbye, Stop &amp; More run on the 2-Hand Sequence NN; digits &amp; static phrases use geometry rules.
             </p>
 
+            <label class="switch">
+              <input type="checkbox" id="commands-toggle" checked />
+              <span class="switch-track" aria-hidden="true"><i></i></span>
+              <span class="switch-text">Hands-free studio commands</span>
+            </label>
+            <p class="hint hint-tight">
+              Hold one hand flat open + Fist (Undo/Back), 1 (Space), Thumbs up (Speak), or Shaka/Y (Clear).
+            </p>
+
             <label class="field" for="hold-range">
               <span class="field-label">Hold to confirm <output id="hold-out">0.33s</output></span>
               <input type="range" id="hold-range" min="150" max="1500" step="10" value="330" />
@@ -386,6 +395,14 @@
           aria-label="Search gestures"
         />
         <div id="guide-groups"></div>
+        <h3>Hands-free studio commands</h3>
+        <ul class="keys">
+          <li><kbd>✋ + ✊</kbd> undo last word / backspace</li>
+          <li><kbd>✋ + ☝️</kbd> insert space / commit word</li>
+          <li><kbd>✋ + 👍</kbd> read transcript aloud</li>
+          <li><kbd>✋ + 🤙</kbd> clear transcript (longer hold)</li>
+        </ul>
+
         <h3>Keyboard</h3>
         <ul class="keys">
           <li><kbd>Space</kbd> insert a space</li>
@@ -408,7 +425,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="./src/boot-check.js?v=18"></script>
-    <script type="module" src="./src/main.js?v=18"></script>
+    <script src="./src/boot-check.js?v=19"></script>
+    <script type="module" src="./src/main.js?v=19"></script>
   </body>
 </html>

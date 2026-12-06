@@ -15,17 +15,24 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=18";
-import { SpellCorrector, WordProcessor } from "./words.js?v=18";
-import { Speaker } from "./speech.js?v=18";
+} from "./classifier.js?v=19";
+import { SpellCorrector, WordProcessor } from "./words.js?v=19";
+import { Speaker } from "./speech.js?v=19";
 import {
   groupLabels, shapeFor, MOTION_LETTERS, DYNAMIC_SIGNS, TWO_HAND_SIGNS, CONFUSABLE, VOCABULARY, PHRASE_REASONS,
-} from "./guide.js?v=18";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=18";
-import { Calibration, MIN_SAMPLES } from "./calibration.js?v=18";
-import { Recognizer } from "./recognizer.js?v=18";
-import { SequenceClassifier } from "./sequence.js?v=18";
-import { sfx } from "./audio.js?v=18";
+} from "./guide.js?v=19";
+import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=19";
+import { Calibration, MIN_SAMPLES } from "./calibration.js?v=19";
+import { Recognizer } from "./recognizer.js?v=19";
+import { SequenceClassifier } from "./sequence.js?v=19";
+import { sfx } from "./audio.js?v=19";
+import {
+  CMD_BACK,
+  CMD_CLEAR,
+  CMD_SPACE,
+  CMD_SPEAK,
+  detectStudioCommand,
+} from "./commands.js?v=19";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -112,7 +119,7 @@ const dom = Object.fromEntries(
     "calib-status", "calib-meter", "calib-progress", "calib-hint", "calib-summary",
     "calib-export", "calib-import", "calib-file",
     "custom-phrase-input", "custom-phrase-add", "shortcut-presets",
-    "framing-pill", "hands-pill", "sfx-toggle", "theme-toggle-btn",
+    "framing-pill", "hands-pill", "sfx-toggle", "commands-toggle", "theme-toggle-btn",
     "toast",
   ].map((id) => [id.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), el(id)]),
 );
@@ -126,6 +133,7 @@ const defaults = {
   pauseMs: 730,
   speak: false,
   sfx: true,
+  commands: true,
   voiceURI: null,
   rate: 1,
   pitch: 1,
@@ -174,6 +182,9 @@ const state = {
   calibration: new Calibration(),
   recording: null,
   neutralSince: null,
+  cmdCurrent: null,
+  cmdHoldStart: 0,
+  cmdCooldownUntil: 0,
 };
 
 const RECORD_TARGET = 15;
@@ -716,6 +727,8 @@ function selectHands(result) {
     landmarks: hands[bestIdx],
     secondaryLandmarks: secondIdx >= 0 ? hands[secondIdx] : null,
     handedness: result.handednesses?.[bestIdx]?.[0]?.categoryName || "Right",
+    secondaryHandedness:
+      secondIdx >= 0 ? (result.handednesses?.[secondIdx]?.[0]?.categoryName || "Left") : "Left",
     count: hands.length,
   };
 }
@@ -735,7 +748,9 @@ function loop() {
     dom.fpsPill.textContent = `${state.frameTimes.length} fps`;
 
     const result = state.landmarker.detectForVideo(video, now);
-    const { idx, landmarks, secondaryLandmarks, handedness, count } = selectHands(result);
+    const {
+      idx, landmarks, secondaryLandmarks, handedness, secondaryHandedness, count,
+    } = selectHands(result);
     if (dom.handsPill) {
       dom.handsPill.hidden = count < 2;
       if (count >= 2) dom.handsPill.textContent = "2 hands active";
@@ -751,10 +766,140 @@ function loop() {
       });
     }
 
-    step(landmarks, handedness, now, secondaryLandmarks);
+    step(landmarks, handedness, now, secondaryLandmarks, secondaryHandedness);
   }
 
   requestAnimationFrame(loop);
+}
+
+function clearSessionTranscript() {
+  state.words?.clear();
+  state.lastCommitted = "";
+  state.entries = [];
+  state.sessionStartTime = null;
+  updateSessionStats();
+  dom.history.replaceChildren(emptyHistoryRow());
+  sfx.playClear();
+  render();
+}
+
+function executeStudioCommand(command) {
+  const { words } = state;
+  if (!words) return;
+
+  if (command === CMD_SPACE) {
+    words.addSpace();
+    state.lastCommitted = "";
+    sfx.playLock();
+    toast("Command: Space inserted");
+  } else if (command === CMD_BACK) {
+    if (words.buffer) {
+      words.backspace();
+      toast("Command: Backspace");
+    } else if (words.undo()) {
+      state.lastCommitted = "";
+      toast("Command: Undid last word");
+    } else if (words.transcript) {
+      words.backspace();
+      toast("Command: Backspace");
+    }
+    sfx.playLock();
+  } else if (command === CMD_SPEAK) {
+    const text = transcriptText();
+    if (text) {
+      state.speaker.say(text);
+      sfx.playLock();
+      toast("Command: Reading transcript aloud");
+    } else {
+      toast("Transcript empty");
+    }
+  } else if (command === CMD_CLEAR) {
+    clearSessionTranscript();
+    toast("Command: Transcript cleared");
+  }
+}
+
+/**
+ * Check two-hand studio command gate before regular static typing so holding
+ * an open-palm modifier enables Fist / Point / Thumbs-Up / Shaka commands.
+ */
+function processStudioCommandGate(landmarks, handedness, secondaryLandmarks, secondaryHandedness, now) {
+  if (
+    state.recording ||
+    settings.commands === false ||
+    !landmarks ||
+    !secondaryLandmarks
+  ) {
+    state.cmdCurrent = null;
+    state.cmdHoldStart = 0;
+    dom.readout?.classList.remove("is-command");
+    return false;
+  }
+
+  const w = dom.overlay.width;
+  const h = dom.overlay.height;
+  const pA = landmarks.map((p) => ({ x: p.x * w, y: p.y * h }));
+  const pB = secondaryLandmarks.map((p) => ({ x: p.x * w, y: p.y * h }));
+  const gate = detectStudioCommand(pA, handedness, pB, secondaryHandedness);
+
+  if (!gate.armed) {
+    state.cmdCurrent = null;
+    state.cmdHoldStart = 0;
+    dom.readout?.classList.remove("is-command");
+    return false;
+  }
+
+  state.currentLabel = null;
+  state.holdStart = 0;
+  state.words?.clearPreview();
+  if (dom.handsPill) dom.handsPill.textContent = "Command gate armed";
+  dom.readout?.classList.add("is-command");
+
+  if (!gate.command) {
+    state.cmdCurrent = null;
+    state.cmdHoldStart = 0;
+    dom.readoutLabel.textContent = "Command gate armed";
+    dom.readoutPct.textContent = "Ready";
+    dom.readoutMeter.style.width = "100%";
+    if (dom.readoutMeta) {
+      dom.readoutMeta.hidden = false;
+      dom.readoutSource.textContent = "Fist Back · 1 Space";
+      dom.readoutAlt.textContent = "👍 Speak · 🤙 Clear";
+    }
+    dom.hold.hidden = true;
+    render(now);
+    return true;
+  }
+
+  if (gate.command !== state.cmdCurrent) {
+    state.cmdCurrent = gate.command;
+    state.cmdHoldStart = now;
+  }
+
+  const targetMs = settings.holdMs * gate.meta.holdMultiplier;
+  const progress = Math.min(1, (now - state.cmdHoldStart) / targetMs);
+  dom.readoutLabel.textContent = gate.meta.label;
+  dom.readoutPct.textContent = `${Math.round(progress * 100)}%`;
+  dom.readoutMeter.style.width = `${Math.round(progress * 100)}%`;
+  if (dom.readoutMeta) {
+    dom.readoutMeta.hidden = false;
+    dom.readoutSource.textContent = "Studio command";
+    dom.readoutAlt.textContent = gate.meta.hint;
+  }
+  dom.hold.hidden = false;
+  dom.holdText.textContent = gate.meta.label.replace("Command: ", "");
+  dom.holdFill.style.strokeDashoffset = String(HOLD_CIRCUMFERENCE * (1 - progress));
+
+  if (progress >= 1 && now >= state.cmdCooldownUntil) {
+    executeStudioCommand(gate.command);
+    state.cmdCooldownUntil = now + 950;
+    state.cmdHoldStart = now;
+    dom.hold.hidden = true;
+    state.recognizer?.reset();
+  }
+
+  render(now);
+  return true;
 }
 
 /**
@@ -762,7 +907,11 @@ function loop() {
  * written, then the same gesture is suppressed for a cooldown so a resting hand
  * does not repeat it.
  */
-function step(landmarks, handedness, now, secondaryLandmarks = null) {
+function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHandedness = "Left") {
+  if (processStudioCommandGate(landmarks, handedness, secondaryLandmarks, secondaryHandedness, now)) {
+    return;
+  }
+
   const { recognizer, words } = state;
   const { label, confidence, category, source, twoHands, runnerUp } = recognizer.recognize(
     landmarks,
@@ -1205,6 +1354,7 @@ function applySettingsToUI() {
   dom.viewport.classList.toggle("mirrored", settings.mirror);
 
   dom.modelToggle.checked = settings.useModel;
+  if (dom.commandsToggle) dom.commandsToggle.checked = settings.commands !== false;
   dom.speakToggle.checked = settings.speak;
   if (dom.sfxToggle) {
     dom.sfxToggle.checked = settings.sfx !== false;
@@ -1463,14 +1613,7 @@ function wire() {
     }
   });
   dom.clearBtn.addEventListener("click", () => {
-    state.words?.clear();
-    state.lastCommitted = "";
-    state.entries = [];
-    state.sessionStartTime = null;
-    updateSessionStats();
-    dom.history.replaceChildren(emptyHistoryRow());
-    sfx.playClear();
-    render();
+    clearSessionTranscript();
     toast("Transcript cleared");
   });
   dom.copyBtn.addEventListener("click", copyTranscript);
@@ -1508,6 +1651,11 @@ function wire() {
     }
     saveSettings();
     toast(settings.useModel ? "Using trained model for letters" : "Using shape rules only");
+  });
+  dom.commandsToggle?.addEventListener("change", (e) => {
+    settings.commands = e.target.checked;
+    saveSettings();
+    toast(settings.commands ? "Hands-free studio commands enabled" : "Studio commands paused");
   });
 
   dom.calibExport.addEventListener("click", () => {
@@ -1637,13 +1785,8 @@ function onKeyDown(event) {
     acceptSuggestion(state.words.suggestions[Number(event.key) - 1]);
     return;
   } else if (key === "c") {
-    state.words.clear();
-    state.lastCommitted = "";
-    state.entries = [];
-    state.sessionStartTime = null;
-    updateSessionStats();
-    dom.history.replaceChildren(emptyHistoryRow());
-    sfx.playClear();
+    clearSessionTranscript();
+    return;
   } else if (key === "v") {
     return void copyTranscript();
   } else if (key === "e") {
