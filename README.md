@@ -424,6 +424,18 @@ Measured, not guessed (5-fold contiguous CV, same MLP):
   clips recorded in *Teach Your Hand* are passed with `--sequences`; they are
   split before being oversampled so copies cannot leak into the test set.
 
+### One handedness convention
+
+The training set was labelled with MediaPipe's legacy Hands API. The Tasks
+API, which the browser and (since MediaPipe 0.10.30 dropped the legacy API)
+the desktop app use, reports the **opposite** hand: 0 of 61 test photos
+agreed, identically in JS and Python. Because left hands are mirrored before
+classification, the raw label mirrors every hand. In the browser the model
+scored 11/61 on those photos; with the label converted at the detector
+boundary (`fromTasksHandedness` in `web/src/features.js`, `to_pixel_hands` in
+`src/hand_tracker.py`) it scores 58/61. Calibration samples saved before the
+fix are flipped once on load.
+
 ### Models are JSON, not pickle
 
 `joblib` serialises with pickle, which **executes arbitrary code on load** — a

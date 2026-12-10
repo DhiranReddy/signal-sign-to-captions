@@ -7,7 +7,7 @@
  * disagreeing recognizers in the browser buys inconsistency, not accuracy.
  */
 
-import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=27";
+import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=28";
 
 const MIN_CONFIDENCE = 0.56;
 /** Trained "between two signs" class (src/ml_gesture_model.py REJECT_LABEL). */

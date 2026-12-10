@@ -127,11 +127,9 @@ def main() -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     mode = "a" if args.append else "w"
 
-    hands = mp.solutions.hands.Hands(
-        static_image_mode=True,
-        max_num_hands=1,
-        min_detection_confidence=args.min_confidence,
-    )
+    from src.hand_tracker import create_landmarker, to_pixel_hands
+
+    landmarker = create_landmarker(video=False, max_hands=1, min_confidence=args.min_confidence)
 
     kept: Counter[str] = Counter()
     missed: Counter[str] = Counter()
@@ -148,19 +146,18 @@ def main() -> int:
 
             frame = np.array(image)
             height, width = frame.shape[:2]
-            result = hands.process(frame)
+            found = to_pixel_hands(
+                landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=frame)),
+                width,
+                height,
+            )
 
-            if not result.multi_hand_landmarks:
+            if not found:
                 missed[label] += 1
             else:
-                hand = result.multi_hand_landmarks[0]
-                handedness = "Right"
-                if result.multi_handedness:
-                    handedness = result.multi_handedness[0].classification[0].label
                 # Pixel x/y with MediaPipe's normalized z, matching HandTracker.
-                points = [
-                    [lm.x * width, lm.y * height, lm.z] for lm in hand.landmark
-                ]
+                handedness = found[0]["label"] if found[0]["label"] != "Unknown" else "Right"
+                points = [list(p) for p in found[0]["landmarks"]]
                 handle.write(
                     json.dumps(
                         {"label": label, "handedness": handedness, "landmarks": points}
@@ -174,7 +171,7 @@ def main() -> int:
                 print(f"\r  {seen}/{total}  kept {done}  "
                       f"({done/seen:.0%} detected)", end="", flush=True)
     print()
-    hands.close()
+    landmarker.close()
 
     print(f"\nwrote    : {args.out}")
     print(f"samples  : {sum(kept.values())} of {total} "

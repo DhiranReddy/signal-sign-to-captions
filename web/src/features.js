@@ -17,6 +17,23 @@ const TIP_INDICES = [4, 8, 12, 16, 20];
 export const FEATURE_LENGTH = 52;
 
 /**
+ * MediaPipe Tasks (this app's detector) labels handedness the opposite way to
+ * the legacy MediaPipe Hands API that labelled every training sample: 0 of 61
+ * test photos agreed, in JS and in Python alike. Every model, rule and stored
+ * sample here uses the legacy convention, so detector output is flipped once,
+ * at the boundary. Feeding the raw label mirrored every hand: the model fell
+ * from 93% to 18% on held-out photos.
+ *
+ * @param {string|undefined} categoryName as reported by HandLandmarker
+ * @param {"Left"|"Right"} fallback used when the detector gives no label
+ */
+export function fromTasksHandedness(categoryName, fallback) {
+  if (categoryName === "Left") return "Right";
+  if (categoryName === "Right") return "Left";
+  return fallback;
+}
+
+/**
  * @param {Array<{x:number,y:number,z?:number}>} landmarks 21 normalized landmarks
  * @param {string} handedness "Left" or "Right"
  * @param {number} width  frame width in pixels

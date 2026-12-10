@@ -14,10 +14,12 @@
  * exactly as the Python pipeline does with its pixel-space tuples.
  */
 
-import { landmarksToFeatures } from "./features.js?v=27";
-import { framesToSequenceFeatures } from "./sequence.js?v=27";
+import { landmarksToFeatures } from "./features.js?v=28";
+import { framesToSequenceFeatures } from "./sequence.js?v=28";
 
-const STORAGE_KEY = "signal.calibration.v2";
+const STORAGE_KEY = "signal.calibration.v3";
+/** v2 rows stored the detector's raw handedness, which is flipped (see fromTasksHandedness). */
+const FLIPPED_HANDEDNESS_KEY = "signal.calibration.v2";
 const CUSTOM_STORAGE_KEY = "signal.custom_phrases.v1";
 const SEQ_STORAGE_KEY = "signal.sequence_clips.v1";
 const LEGACY_KEYS = ["signal.calibration.v1"];
@@ -62,13 +64,17 @@ export class Calibration {
         }
       }
 
-      const raw = localStorage.getItem(STORAGE_KEY);
+      let raw = localStorage.getItem(STORAGE_KEY);
+      const flipped = !raw && localStorage.getItem(FLIPPED_HANDEDNESS_KEY);
+      if (flipped) raw = flipped;
       if (!raw) return;
       for (const [label, rows] of Object.entries(JSON.parse(raw))) {
         if (!Array.isArray(rows) || !rows.length) continue;
         const valid = rows.filter((r) => Array.isArray(r?.lm) && r.lm.length === 21);
+        if (flipped) for (const row of valid) row.h = row.h === "Left" ? "Right" : "Left";
         if (valid.length) this.samples.set(label, valid);
       }
+      if (flipped && this.#save()) localStorage.removeItem(FLIPPED_HANDEDNESS_KEY);
       for (const label of this.samples.keys()) this.#rebuild(label);
       this.#fitNeuralHead();
     } catch {

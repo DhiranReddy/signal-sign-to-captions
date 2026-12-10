@@ -18,9 +18,9 @@
  * live video — so the model stays switchable rather than assumed correct.
  */
 
-import { landmarksToFeatures } from "./features.js?v=27";
-import { SequenceClassifier } from "./sequence.js?v=27";
-import { classifyByRules } from "./rules.js?v=27";
+import { landmarksToFeatures } from "./features.js?v=28";
+import { SequenceClassifier } from "./sequence.js?v=28";
+import { classifyByRules } from "./rules.js?v=28";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;

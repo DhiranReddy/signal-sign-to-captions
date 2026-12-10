@@ -1,6 +1,10 @@
-"""Hand landmark detection using MediaPipe and OpenCV."""
+"""Hand landmark detection using MediaPipe Tasks and OpenCV."""
 
 from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
 
 import cv2
 import mediapipe as mp
@@ -15,23 +19,76 @@ HAND_CONNECTIONS = (
     (0, 17),
 )
 
+# The same model file the web app vendors; tools/vendor_runtime.py owns the URL
+# and the committed SHA-256, so the desktop app and the browser run one model.
+TASK_NAME = "hand_landmarker.task"
+
+
+def landmarker_model_path() -> Path:
+    """Path to hand_landmarker.task, downloaded and digest-checked on first use."""
+    from tools.vendor_runtime import FILES, MANIFEST, VENDOR, digest, fetch
+
+    path = VENDOR / TASK_NAME
+    if not path.exists():
+        print(f"Downloading {TASK_NAME} (one time, ~8 MB)...")
+        fetch(FILES[TASK_NAME], path)
+    expected = json.loads(MANIFEST.read_text(encoding="utf-8"))["files"].get(TASK_NAME)
+    if expected and digest(path) != expected:
+        path.unlink()
+        raise RuntimeError(f"{TASK_NAME} failed its SHA-256 check; deleted it, run again to refetch.")
+    return path
+
+
+def create_landmarker(*, video: bool, max_hands: int, min_confidence: float):
+    """
+    MediaPipe Tasks HandLandmarker. The legacy mp.solutions API this project
+    used was removed from MediaPipe 0.10.30+, which is what a fresh install of
+    requirements.txt resolves to.
+    """
+    from mediapipe.tasks.python import BaseOptions
+    from mediapipe.tasks.python.vision import HandLandmarker, HandLandmarkerOptions, RunningMode
+
+    options = HandLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(landmarker_model_path())),
+        running_mode=RunningMode.VIDEO if video else RunningMode.IMAGE,
+        num_hands=max_hands,
+        min_hand_detection_confidence=min_confidence,
+        min_hand_presence_confidence=min_confidence,
+        min_tracking_confidence=0.6,
+    )
+    return HandLandmarker.create_from_options(options)
+
+
+# The Tasks API labels handedness opposite to the legacy mp.solutions API that
+# labelled every training sample (0 of 61 test photos agreed). Flipping here
+# keeps one convention across datasets, models and rules; feeding the raw label
+# mirrors every hand and dropped held-out accuracy from 93% to 18%.
+_LEGACY_HANDEDNESS = {"Left": "Right", "Right": "Left"}
+
+
+def to_pixel_hands(result, width: int, height: int) -> list[dict]:
+    """Landmarker result -> [{"label", "landmarks": [(x_px, y_px, z), ...]}], legacy handedness."""
+    hands = []
+    for points, handedness in zip(result.hand_landmarks, result.handedness):
+        hands.append(
+            {
+                "label": _LEGACY_HANDEDNESS.get(
+                    handedness[0].category_name if handedness else "", "Unknown"
+                ),
+                "landmarks": [(p.x * width, p.y * height, p.z) for p in points],
+            }
+        )
+    return hands
+
 
 class HandTracker:
-    """Wraps MediaPipe Hands for real-time landmark extraction."""
+    """Wraps the MediaPipe hand landmarker for real-time landmark extraction."""
 
     def __init__(self, max_hands: int = 1, detection_confidence: float = 0.7):
-        self._use_solutions = hasattr(mp, "solutions")
-        if not self._use_solutions:
-            raise RuntimeError("MediaPipe Hands solutions are required for landmark extraction.")
-
-        self._mp_hands = mp.solutions.hands
-        self._mp_draw = mp.solutions.drawing_utils
-        self._hands = self._mp_hands.Hands(
-            static_image_mode=False,
-            max_num_hands=max_hands,
-            min_detection_confidence=detection_confidence,
-            min_tracking_confidence=0.6,
+        self._landmarker = create_landmarker(
+            video=True, max_hands=max_hands, min_confidence=detection_confidence
         )
+        self._last_ms = -1
 
     def process(
         self,
@@ -39,36 +96,25 @@ class HandTracker:
         *,
         draw_skeleton: bool = True,
     ) -> list[dict]:
-        """Return normalized landmark lists for each detected hand."""
+        """Return pixel-space landmark lists for each detected hand."""
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        results = self._hands.process(rgb)
-        hands: list[dict] = []
-
-        if not results.multi_hand_landmarks:
-            return hands
+        # VIDEO mode requires strictly increasing timestamps.
+        now_ms = max(int(time.monotonic() * 1000), self._last_ms + 1)
+        self._last_ms = now_ms
+        result = self._landmarker.detect_for_video(
+            mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), now_ms
+        )
 
         h, w = frame_bgr.shape[:2]
-        for hand_landmarks, handedness in zip(
-            results.multi_hand_landmarks,
-            results.multi_handedness or [],
-        ):
-            label = handedness.classification[0].label if handedness else "Unknown"
-            landmarks = [
-                (lm.x * w, lm.y * h, lm.z)
-                for lm in hand_landmarks.landmark
-            ]
-            hands.append({"label": label, "landmarks": landmarks})
-
-            if draw_skeleton:
-                self._mp_draw.draw_landmarks(
-                    frame_bgr,
-                    hand_landmarks,
-                    self._mp_hands.HAND_CONNECTIONS,
-                    self._mp_draw.DrawingSpec(color=(0, 255, 0), thickness=2, circle_radius=3),
-                    self._mp_draw.DrawingSpec(color=(0, 180, 255), thickness=2),
-                )
-
+        hands = to_pixel_hands(result, w, h)
+        if draw_skeleton:
+            for hand in hands:
+                pts = [(int(x), int(y)) for x, y, _ in hand["landmarks"]]
+                for a, b in HAND_CONNECTIONS:
+                    cv2.line(frame_bgr, pts[a], pts[b], (0, 180, 255), 2)
+                for p in pts:
+                    cv2.circle(frame_bgr, p, 3, (0, 255, 0), -1)
         return hands
 
     def close(self) -> None:
-        self._hands.close()
+        self._landmarker.close()

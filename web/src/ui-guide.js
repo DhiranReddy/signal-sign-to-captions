@@ -2,7 +2,7 @@
  * Gesture Guide dialog builder & search filter, extracted from main.js.
  */
 
-import { labelToText } from "./classifier.js?v=27";
+import { labelToText } from "./classifier.js?v=28";
 import {
   groupLabels,
   shapeFor,
@@ -11,8 +11,8 @@ import {
   TWO_HAND_SIGNS,
   CONFUSABLE,
   PHRASE_REASONS,
-} from "./guide.js?v=27";
-import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=27";
+} from "./guide.js?v=28";
+import { renderHand, hasDiagram, COLLISIONS } from "./handshape.js?v=28";
 
 function flagEl(text, title) {
   const flag = document.createElement("span");
