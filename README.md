@@ -12,14 +12,14 @@ Real-time client-side assistive communication for **Zoom**, **Google Meet**, **M
 |---|---|---|
 | **Live URL / For** | **[signal-captions.vercel.app](https://signal-captions.vercel.app)** (zero install) | Capturing datasets, training neural models, parity & diagnostics |
 | **Inference** | In-browser MediaPipe WASM + exported JSON MLPs | Python + MediaPipe + OpenCV + scikit-learn |
-| **Models** | Static 73-feature MLP (`96.7%` A–Z) + Temporal Sequence NN (`99.9%`) | Exports pure JSON weights cleanly shared across Python & JS |
+| **Models** | Static 52-feature MLP (A–Z + NO_SIGN, `89.8%` 5-fold CV) + Temporal Sequence NN | Exports pure JSON weights cleanly shared across Python & JS |
 | **Camera privacy** | Runs strictly on-device (`BroadcastChannel` + WebGPU/WASM) | Local only |
 
 The web app is the shippable product; the Python toolchain trains, audits, and exports the JSON neural weights while verifying bit-level parity with JavaScript.
 
 ### Web app features
 
-- **Hybrid neural + geometric engine**: fuses a **96.7% held-out accuracy** 73-feature static MLP (`A–Z`), a **99.9%** 128-feature temporal **Sequence Neural Network** (single-hand motion `J`, `Z`, `HELLO` + two-hand `STOP`, `MORE`, `GOODBYE`), and parity-verified geometric rules
+- **Hybrid neural + geometric engine**: fuses a 52-feature static MLP (`A–Z`, **89.8%** under session-held-out cross-validation, with a trained `NO_SIGN` class so between-sign poses stay silent), a 128-feature temporal **Sequence Neural Network** (single-hand motion `J`, `Z`, `HELLO` + two-hand `STOP`, `MORE`, `GOODBYE`), and parity-verified geometric rules
 - **Teach Your Hand (in-browser personalization)**: record custom poses or motion clips right in the browser, export/import unified `gesture_landmarks.jsonl` and `gesture_sequences.jsonl` datasets, and offline-retrain with `train_sequence_model.py`
 - **Hands-free studio commands & Coach Mode**: two-hand open-palm modifier commands (`Backspace`, `Space`, `Read Aloud`, `Clear`) plus live finger-by-finger coaching with streak & weakest-sign practice tracking
 - **Resilient speech & translation**: deduplicated Web Speech queue with rate/pitch/voice controls and on-device multi-language phrase translation (`EN`, `ES`, `FR`, `DE`, `HI`, `JA`) alongside **Caller Mic** dialogue logging
@@ -133,7 +133,7 @@ The app uses **machine learning** to recognize gestures more accurately:
 
 | Component | Role |
 |-----------|------|
-| `models/gesture_mlp.json` | 73-feature static neural network (`73 → 320 → 160 → 26`) |
+| `models/gesture_mlp.json` | 52-feature static neural network (`52 → 320 → 160 → 27`, A–Z + `NO_SIGN`) |
 | `models/sequence_mlp.json` | 128-feature temporal sequence network for dynamic & 2-hand signs |
 | Rule-based classifier | ASL letters, numbers, and phrases (600-case parity verified) |
 
@@ -172,19 +172,18 @@ python capture_gesture_dataset.py --profile myname --label NEED_HELP --target 22
 python train_gesture_model.py --min-samples-per-label 20 --show-report
 ```
 
-Training now applies automatic balancing + augmentation on the training split:
+Training builds extra rows from the training split only:
 
-- Minority labels are upsampled to `--balance-target-per-label` (default `220`, capped by the largest class).
-- Synthetic samples are created by adding feature-space noise controlled by `--augment-noise-std` (default `0.08`).
-
-Example with explicit tuning:
+- `--augment-copies` (default `3`): geometric variants of each hand — rotation
+  about the wrist (±20°), horizontal stretch, and joint jitter scaled to palm size.
+- `--reject-ratio` (default `0.25`): synthetic `NO_SIGN` hands, blended 30–70%
+  between two different signs, so the model learns to stay silent mid-transition.
+- `--backend torch`: train a BatchNorm + dropout MLP in PyTorch instead
+  (`pip install torch`). BatchNorm is folded into the weights on export, so it
+  produces the same JSON and runs unchanged in the browser.
 
 ```bash
-python train_gesture_model.py \
-    --min-samples-per-label 20 \
-    --balance-target-per-label 260 \
-    --augment-noise-std 0.06 \
-    --show-report
+python train_gesture_model.py --augment-copies 4 --reject-ratio 0.3 --show-report
 ```
 
 Run a quality check before training:
@@ -366,27 +365,64 @@ MediaPipe over every image, and writes `data/gesture_landmarks.jsonl` — the sa
 format `capture_gesture_dataset.py` produces. MediaPipe finds a hand in about
 77% of the images, giving ~8,400 samples across A–Z (250–355 per letter).
 
-The current model reaches **96.6% on its held-out split** (1,683 samples) and
-**91.2% ± 1.5% under 5-fold cross-validation**. Quote the cross-validated number:
-a single split flatters whichever model happens to suit it.
+#### How it is evaluated
 
-Training records the baselines it was measured against, and refuses to let a
-weak model pass unnoticed:
+The rows were captured in sessions (a photo shoot, a recording run), so
+neighbouring rows are near-duplicates. A random train/test split puts those
+twins on both sides and scored the old model **96.7%**. Evaluation now holds
+out **the last 20% of every label as one block**, and cross-validation uses
+contiguous folds, which is what a new session or a new camera actually sees.
+
+| | value |
+|---|---:|
+| **5-fold contiguous CV** (quote this one) | **89.8% ± 2.6%** |
+| held-out block (1,682 samples) | 93.0% |
+| live output after the confidence gate: correct / wrong / held back | 92.5% / 4.5% / 3.0% |
+| between-sign poses captioned as a letter | **26.5%** (was ~92%) |
+
+Baselines trained on the same rows, scored on the same block:
 
 | model | held-out accuracy |
 |---|---:|
-| **this MLP** | **96.6%** |
-| SVC (rbf) | 94.8% |
-| RandomForest | 93.8% |
-| k-NN (k=1) | 92.3% |
+| SVC (rbf) | 93.7% |
+| **this MLP** | **93.0%** |
+| k-NN (k=1) | 90.4% |
+| RandomForest | 90.0% |
 
-Two defaults are deliberate and were measured, not guessed:
+The SVC edges it on this split, inside the ±2.6 point fold-to-fold spread. It is not
+shipped because the browser runs dense networks only.
 
-- **Feature-space augmentation is off.** Adding gaussian noise to already
-  normalised features cost 3.2 points. Re-enable with `--augment-noise-std`.
-- **Inputs are standardised and training runs to convergence.** The original
-  configuration had no scaler and used `early_stopping` on a second split
-  carved out of the training set; together those cost ~6 points.
+Measured, not guessed (5-fold contiguous CV, same MLP):
+
+| change | clean | camera resolution doubled | hand rotated ±20° |
+|---|---:|---:|---:|
+| old 73 features (x, y, z) | 90.9% | 87.9% | 90.5% |
+| 52 features (z dropped) | 91.3% | 91.3% | 90.8% |
+| 52 + landmark augmentation | **92.3%** | **92.3%** | **92.1%** |
+| ↳ + `NO_SIGN` class (shipped) | 89.8% | — | — |
+
+- **z is dropped.** Capture stores x/y in pixels but z in MediaPipe's
+  normalized units, so z/palm changes with camera resolution and the
+  standardiser amplified it into noise. Re-extracting the dataset with z in
+  pixel units did not help either (89.3% vs 89.5%, more wrong captions):
+  monocular depth carries little signal for these hand shapes.
+- **Q is the weak letter, and data is the fix.** It has the fewest samples
+  (250 vs ~330) and is G pointed down; cross-validated F1 sits at ~0.70 under
+  every variant tried (rotation range, blend range, class balancing, PyTorch).
+  `tools/diagnose_model.py` judges letters on cross-validated F1 and flags it
+  until more Q samples are recorded.
+- **Augment landmarks, not features.** Gaussian noise added to finished
+  features cost 3.2 points; rotating and jittering the hand itself gains 1.
+- **`NO_SIGN` trades ~2 points of raw accuracy for silence.** Without it, the
+  gate let ~92% of in-between hand poses through as letters. The
+  transition poses are synthetic blends, so the live rate will differ.
+- **PyTorch vs sklearn is a tie here** (90.3% vs 89.8% CV, 92.2% vs 93.0%
+  held out). With 8k rows and 52 features, the data limits accuracy more than
+  the architecture.
+- **The sequence model's 99.9% is on synthetic trajectories** from its own
+  generator. `real_clip_accuracy` in its metadata becomes the real number once
+  clips recorded in *Teach Your Hand* are passed with `--sequences`; they are
+  split before being oversampled so copies cannot leak into the test set.
 
 ### Models are JSON, not pickle
 
@@ -492,8 +528,8 @@ switchable rather than assumed correct.
 3. From 5 samples up, your own examples are matched first. The live readout
    shows `· yours` when a reading came from them.
 
-Samples are 73-d feature vectors in `localStorage` — the same features the model
-uses, so the two are directly comparable. Nothing is uploaded.
+Samples are raw landmarks in `localStorage`, turned into the same 52-d features
+the model uses, so the two are directly comparable. Nothing is uploaded.
 
 The gesture guide flags the shapes a still-image recogniser genuinely cannot
 separate (`O`/`0`, `V`/`2`, `F`/`9`, a held `J`/`I`) and notes that the shipped

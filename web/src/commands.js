@@ -15,7 +15,7 @@ import {
   countExtended,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=26";
+} from "./geometry.js?v=27";
 
 export const CMD_SPACE = "CMD_SPACE";
 export const CMD_BACK = "CMD_BACK";

@@ -6,19 +6,21 @@
  *   2. the trained MLP          — letters only, when confident
  *   3. the geometric rules      — everything else, and the fallback
  *
- * The model covers A-Z and scores 90% on a held-out split of 8411 real
- * photographs (tools/fetch_dataset.py builds that set). Digits and phrases are
- * not in its vocabulary at all, so the rules own those outright and also catch
- * anything the model is unsure about.
+ * The model covers A-Z plus NO_SIGN, a trained "between two signs" class that
+ * makes it stay silent instead of guessing a letter. It scores 89.8% under
+ * 5-fold contiguous cross-validation on 8411 real photographs
+ * (tools/fetch_dataset.py builds that set). Digits and phrases are not in its
+ * vocabulary at all, so the rules own those outright and also catch anything
+ * the model is unsure about or rejects.
  *
  * Which of the two is better on a given webcam is genuinely unknown — the
  * model's accuracy is measured on posed photos, a different distribution from
  * live video — so the model stays switchable rather than assumed correct.
  */
 
-import { landmarksToFeatures } from "./features.js?v=26";
-import { SequenceClassifier } from "./sequence.js?v=26";
-import { classifyByRules } from "./rules.js?v=26";
+import { landmarksToFeatures } from "./features.js?v=27";
+import { SequenceClassifier } from "./sequence.js?v=27";
+import { classifyByRules } from "./rules.js?v=27";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;

@@ -56,7 +56,7 @@ def test_append_then_load_round_trip(tmp_path):
 
     X, y, counts, path = load_dataset(dataset, min_samples_per_label=20)
 
-    assert X.shape == (50, 73)
+    assert X.shape == (50, 52)
     assert path == dataset
     assert counts == {"NEED_HELP": 25, "CALL_DOCTOR": 25}
     assert set(y) == {"NEED_HELP", "CALL_DOCTOR"}
@@ -211,5 +211,7 @@ def test_train_and_save_persists_diagnostics_metadata(tmp_path):
         compare_baselines=False,
     )
     assert model_out.exists()
-    assert len(metadata["weakest_classes"]) == 3
+    assert len(metadata["weakest_classes"]) == 3  # NO_SIGN is not a real class
+    assert metadata["split_method"] == "contiguous tail per label"
+    assert 0.0 <= metadata["transition_false_accept_rate"] <= 1.0
     assert isinstance(metadata["top_confusions"], list)

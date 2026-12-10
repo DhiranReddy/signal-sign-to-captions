@@ -8,80 +8,45 @@ from typing import Any
 
 import numpy as np
 from sklearn.metrics import classification_report, confusion_matrix
-from sklearn.model_selection import cross_val_score, train_test_split
+from joblib import Parallel, delayed
+from sklearn.model_selection import StratifiedKFold
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 
-from src.custom_dataset import DatasetError, load_dataset
-from src.landmark_features import landmarks_to_features
+from src.custom_dataset import DatasetError, load_landmarks
+from src.landmark_features import (
+    augment_landmarks,
+    landmarks_to_features,
+    landmarks_to_features_batch,
+    transition_poses,
+)
 from src.model_io import ModelError, dataset_fingerprint, load_model, save_model
 
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "gesture_mlp.json"
 
+# Trained "between signs" class. Predicting it means: caption nothing.
+REJECT_LABEL = "NO_SIGN"
 
-def _balance_and_augment_training_set(
-    X_train: np.ndarray,
-    y_train: np.ndarray,
-    *,
-    target_per_label: int,
-    noise_std: float,
-    random_state: int,
-) -> tuple[np.ndarray, np.ndarray, dict[str, int], dict[str, int], int]:
-    """Upsample minority classes with noisy feature augmentations."""
-    rng = np.random.default_rng(random_state)
 
-    class_ids, class_counts = np.unique(y_train, return_counts=True)
-    before = {str(int(cid)): int(count) for cid, count in zip(class_ids, class_counts)}
-
-    if len(class_counts) == 0:
-        return X_train, y_train, before, before, 0
-
-    effective_target = min(int(target_per_label), int(np.max(class_counts)))
-    if effective_target <= 0:
-        return X_train, y_train, before, before, 0
-
-    X_chunks: list[np.ndarray] = [X_train]
-    y_chunks: list[np.ndarray] = [y_train]
-    created = 0
-
-    for class_id, class_count in zip(class_ids, class_counts):
-        need = int(effective_target - class_count)
-        if need <= 0:
-            continue
-
-        rows = X_train[y_train == class_id]
-        picks = rng.integers(0, len(rows), size=need)
-        selected = rows[picks]
-
-        feature_std = np.std(rows, axis=0)
-        scaled_noise = rng.normal(0.0, noise_std, size=selected.shape) * np.maximum(feature_std, 0.05)
-        augmented = selected + scaled_noise.astype(np.float32)
-
-        X_chunks.append(augmented)
-        y_chunks.append(np.full(need, class_id, dtype=y_train.dtype))
-        created += need
-
-    X_balanced = np.vstack(X_chunks).astype(np.float32)
-    y_balanced = np.concatenate(y_chunks)
-
-    after_ids, after_counts = np.unique(y_balanced, return_counts=True)
-    after = {str(int(cid)): int(count) for cid, count in zip(after_ids, after_counts)}
-    return X_balanced, y_balanced, before, after, created
-
-def _build_classifier(random_state: int = 42):
+def _build_classifier(random_state: int = 42, backend: str = "sklearn"):
     """
     Standardise, then train to convergence.
 
-    Three measured corrections over the original configuration, worth +6.6
-    points on the held-out split (90.0% -> 96.6%):
-      * StandardScaler — the 63 coordinates and 10 distances have different
-        variances, and an MLP is sensitive to that.
-      * No early stopping — validation_fraction carved a second split out of
-        an already small training set and halted well before convergence.
-      * A wider net with more iterations, which only pays off once the first
-        two are fixed.
+    Measured corrections over the original configuration: a StandardScaler (the
+    coordinates and distances have different variances), no early stopping (it
+    carved a second split out of a small training set and halted early), and a
+    wider net with more iterations.
+
+    backend="torch" trains a BatchNorm + dropout MLP in PyTorch instead and
+    exports the same JSON. On this dataset it scores 92.7% vs 92.3% under
+    5-fold contiguous CV, which is inside the fold-to-fold noise, so sklearn
+    stays the default and torch stays optional.
     """
+    if backend == "torch":
+        from src.torch_mlp import TorchMLP
+
+        return TorchMLP(random_state=random_state)
     return make_pipeline(
         StandardScaler(),
         MLPClassifier(
@@ -95,6 +60,63 @@ def _build_classifier(random_state: int = 42):
     )
 
 
+def contiguous_split(y: np.ndarray, test_size: float) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Hold out the last `test_size` of each label's rows, in file order.
+
+    Rows are recorded in sessions (a photo shoot, a capture run), so neighbours
+    are near-duplicates. A random split puts those twins on both sides and
+    scored 96.7%; keeping each label's tail out together scores 91-93%, which
+    is what a new session actually gets.
+    """
+    test: list[int] = []
+    for label in np.unique(y):
+        rows = np.flatnonzero(y == label)
+        k = max(1, int(round(len(rows) * test_size))) if len(rows) > 1 else 0
+        test.extend(rows[len(rows) - k :])
+    test_idx = np.array(sorted(test), dtype=int)
+    return np.setdiff1d(np.arange(len(y)), test_idx), test_idx
+
+
+def _training_rows(
+    L: np.ndarray,
+    H: np.ndarray,
+    y: np.ndarray,
+    *,
+    augment_copies: int,
+    reject_ratio: float,
+    reject_id: int,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Originals + geometric augmentations + synthetic NO_SIGN transitions, as features."""
+    Ls, Hs, ys = [L], [H], [y]
+    for _ in range(augment_copies):
+        Ls.append(augment_landmarks(L, rng))
+        Hs.append(H)
+        ys.append(y)
+    n_reject = int(len(y) * reject_ratio)
+    if n_reject:
+        T = transition_poses(L, H, y, n_reject, rng)
+        T = np.concatenate([T, augment_landmarks(T, rng)])
+        Ls.append(T)
+        Hs.append(np.full(len(T), "Right"))
+        ys.append(np.full(len(T), reject_id))
+    return landmarks_to_features_batch(np.concatenate(Ls), np.concatenate(Hs)), np.concatenate(ys)
+
+
+def gate(probs: np.ndarray, reject_id: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """(accepted mask, argmax) under the live app's confidence/margin gate."""
+    ordered = np.sort(probs, axis=1)
+    pred = probs.argmax(axis=1)
+    margin = ordered[:, -1] - (ordered[:, -2] if probs.shape[1] > 1 else 0.0)
+    ok = (ordered[:, -1] >= MLGestureClassifier.MIN_CONFIDENCE) & (
+        margin >= MLGestureClassifier.MIN_MARGIN
+    )
+    if reject_id is not None:
+        ok &= pred != reject_id
+    return ok, pred
+
+
 def summarize_weak_classes(
     class_report: dict[str, Any] | None,
     *,
@@ -105,7 +127,7 @@ def summarize_weak_classes(
         return []
     rows: list[dict[str, Any]] = []
     for label, entry in class_report.items():
-        if label in {"accuracy", "macro avg", "weighted avg"} or not isinstance(entry, dict):
+        if label in {"accuracy", "micro avg", "macro avg", "weighted avg"} or not isinstance(entry, dict):
             continue
         if "f1-score" not in entry:
             continue
@@ -171,64 +193,72 @@ def train_and_save(
     min_samples_per_label: int = 20,
     test_size: float = 0.2,
     random_state: int = 42,
-    balance_target_per_label: int = 220,
-    augment_noise_std: float = 0.0,
+    augment_copies: int = 3,
+    reject_ratio: float = 0.25,
+    backend: str = "sklearn",
     compare_baselines: bool = True,
     cv_folds: int = 5,
 ) -> tuple[Path, dict[str, Any]]:
     """
     Train, evaluate against baselines, and persist the split that was used.
 
-    Augmentation defaults to OFF: adding gaussian noise in feature space
-    measurably hurt accuracy (-3.2 points), because the features are already
-    wrist-centred and palm-normalised, so noise of a given size distorts them
-    far more than the equivalent jitter in pixel space would.
+    Every number here comes from rows held out as contiguous blocks (see
+    contiguous_split), and augmentation / NO_SIGN rows are only ever built from
+    the training side of a split.
     """
     path = (model_path or MODEL_PATH).with_suffix(".json")
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    X, y, counts, dataset_path = load_dataset(
-        dataset_path=dataset_path,
+    L, H, y, counts, dataset_path = load_landmarks(
+        dataset_path,
         min_samples_per_label=min_samples_per_label,
         extra_datasets=extra_datasets,
     )
     encoder = LabelEncoder()
     y_enc = encoder.fit_transform(y)
+    real_labels = [str(c) for c in encoder.classes_]
+    reject_id = len(real_labels)
+    labels_list = real_labels + ([REJECT_LABEL] if reject_ratio > 0 else [])
+    X_real = landmarks_to_features_batch(L, H)
 
-    stratify = y_enc if len(np.unique(y_enc)) > 1 else None
-    indices = np.arange(len(y_enc))
-    train_idx, test_idx = train_test_split(
-        indices,
-        test_size=test_size,
-        random_state=random_state,
-        stratify=stratify,
-    )
-    X_train, X_test = X[train_idx], X[test_idx]
-    y_train, y_test = y_enc[train_idx], y_enc[test_idx]
-
-    X_fit, y_fit, balance_before, balance_after, augmented_count = (
-        _balance_and_augment_training_set(
-            X_train,
-            y_train,
-            target_per_label=balance_target_per_label,
-            noise_std=augment_noise_std,
-            random_state=random_state,
+    def fit(train_idx: np.ndarray, seed: int):
+        rng = np.random.default_rng(seed)
+        X_fit, y_fit = _training_rows(
+            L[train_idx], H[train_idx], y_enc[train_idx],
+            augment_copies=augment_copies, reject_ratio=reject_ratio,
+            reject_id=reject_id, rng=rng,
         )
-        if augment_noise_std > 0
-        else (X_train, y_train, {}, {}, 0)
+        return _build_classifier(seed, backend).fit(X_fit, y_fit), X_fit, y_fit
+
+    train_idx, test_idx = contiguous_split(y_enc, test_size)
+    y_test = y_enc[test_idx]
+    clf, X_fit, y_fit = fit(train_idx, random_state)
+
+    def full_probs(model, X: np.ndarray) -> np.ndarray:
+        """predict_proba over every label id, even if a fold lacked one."""
+        out = np.zeros((len(X), len(labels_list)))
+        out[:, np.asarray(model.classes_, dtype=int)] = model.predict_proba(X)
+        return out
+
+    probs = full_probs(clf, X_real[test_idx])
+    accepted, y_pred = gate(probs, reject_id)
+    accuracy = float(np.mean(y_pred == y_test))
+
+    # How often a hand caught between two signs is captioned as a letter.
+    transitions = transition_poses(
+        L[test_idx], H[test_idx], y_test, max(200, len(test_idx)),
+        np.random.default_rng(random_state + 1),
+    )
+    t_accepted, _ = gate(
+        full_probs(clf, landmarks_to_features_batch(transitions, np.full(len(transitions), "Right"))),
+        reject_id,
     )
 
-    clf = _build_classifier(random_state=random_state)
-    clf.fit(X_fit, y_fit)
-
-    y_pred = clf.predict(X_test)
-    accuracy = float(np.mean(y_pred == y_test))
-    labels_list = [str(c) for c in encoder.classes_]
     class_report = classification_report(
         y_test,
         y_pred,
-        labels=np.arange(len(encoder.classes_)),
-        target_names=labels_list,
+        labels=np.arange(len(real_labels)),
+        target_names=real_labels,
         zero_division=0,
         output_dict=True,
     )
@@ -236,26 +266,39 @@ def train_and_save(
     top_confusions = extract_top_confusions(y_test, y_pred, labels_list, limit=6)
 
     # A single split flatters whichever model happens to suit it, so also
-    # report cross-validated accuracy as the number to quote.
+    # report cross-validated accuracy. Folds are contiguous (no shuffle) for the
+    # same reason as the split, and each fold augments only its own train side.
+    # Per-label F1 is pooled over every fold's predictions: one held-out block
+    # has ~60 rows per letter, too few to judge a letter on.
     cv_mean = cv_std = None
-    if cv_folds > 1 and len(y_enc) >= cv_folds * len(encoder.classes_):
-        scores = cross_val_score(
-            _build_classifier(random_state=random_state),
-            X,
-            y_enc,
-            cv=cv_folds,
-            n_jobs=-1,
+    cv_report = None
+    if cv_folds > 1 and len(y_enc) >= cv_folds * len(real_labels):
+        def score(fold: int, tr: np.ndarray, te: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            model = fit(tr, random_state + fold)[0]
+            return te, full_probs(model, X_real[te]).argmax(1)
+
+        folds = StratifiedKFold(cv_folds).split(X_real, y_enc)
+        results = Parallel(n_jobs=-1)(
+            delayed(score)(i, tr, te) for i, (tr, te) in enumerate(folds)
         )
+        scores = np.array([np.mean(pred == y_enc[te]) for te, pred in results])
         cv_mean, cv_std = float(scores.mean()), float(scores.std())
+        oof = np.empty_like(y_enc)
+        for te, pred in results:
+            oof[te] = pred
+        cv_report = classification_report(
+            y_enc, oof, labels=np.arange(len(real_labels)), target_names=real_labels,
+            zero_division=0, output_dict=True,
+        )
 
     # A trained network only earns its place if it beats the obvious
-    # alternatives on the same split.
+    # alternatives trained on the same rows.
     baseline_scores: dict[str, float] = {}
     if compare_baselines:
         for name, model in _baselines(random_state).items():
             try:
-                model.fit(X_train, y_train)
-                baseline_scores[name] = float(np.mean(model.predict(X_test) == y_test))
+                model.fit(X_fit, y_fit)
+                baseline_scores[name] = float(np.mean(model.predict(X_real[test_idx]) == y_test))
             except Exception:  # a baseline failing must not fail the run
                 continue
 
@@ -264,18 +307,23 @@ def train_and_save(
     metadata: dict[str, Any] = {
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "dataset_path": str(dataset_path),
+        "backend": backend,
+        "feature_length": int(X_real.shape[1]),
         "min_samples_per_label": int(min_samples_per_label),
         "sample_count": int(len(y)),
         "label_counts": counts,
         "test_size": float(test_size),
+        "split_method": "contiguous tail per label",
         "random_state": int(random_state),
-        "augment_noise_std": float(augment_noise_std),
-        "train_samples": int(len(y_train)),
-        "train_samples_after_balance": int(len(y_fit)),
-        "augmented_samples_created": int(augmented_count),
-        "balance_before": balance_before,
-        "balance_after": balance_after,
+        "augment_copies": int(augment_copies),
+        "reject_label": REJECT_LABEL if reject_ratio > 0 else None,
+        "reject_ratio": float(reject_ratio),
+        "train_samples": int(len(train_idx)),
+        "train_rows_after_augmentation": int(len(y_fit)),
         "test_accuracy": accuracy,
+        "accepted_correct_rate": float(np.mean(accepted & (y_pred == y_test))),
+        "accepted_wrong_rate": float(np.mean(accepted & (y_pred != y_test))),
+        "transition_false_accept_rate": float(np.mean(t_accepted)),
         "cv_folds": int(cv_folds),
         "cv_accuracy_mean": cv_mean,
         "cv_accuracy_std": cv_std,
@@ -294,9 +342,11 @@ def train_and_save(
         "weakest_classes": weakest_classes,
         "top_confusions": top_confusions,
         "classification_report": class_report,
+        "cv_weakest_classes": summarize_weak_classes(cv_report, limit=5),
+        "cv_classification_report": cv_report,
     }
 
-    save_model(path, clf, labels_list, metadata)
+    save_model(path, getattr(clf, "dense_", clf), labels_list, metadata)
     return path, metadata
 
 
@@ -346,10 +396,11 @@ class MLGestureClassifier:
         sorted_probs = np.sort(probs)
         margin = float(sorted_probs[-1] - sorted_probs[-2]) if len(sorted_probs) > 1 else confidence
 
-        if confidence < self.MIN_CONFIDENCE or margin < self.MIN_MARGIN:
+        label = str(self._model.classes_[idx])
+        if label == REJECT_LABEL or confidence < self.MIN_CONFIDENCE or margin < self.MIN_MARGIN:
             return None, confidence
 
-        return str(self._model.classes_[idx]), confidence
+        return label, confidence
 
     @property
     def metadata(self) -> dict[str, Any]:

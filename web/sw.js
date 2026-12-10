@@ -3,7 +3,7 @@
  */
 
 const CACHE_NAME = "signal-pwa-v18";
-const ASSET_VERSION = "26";
+const ASSET_VERSION = "27";
 const MODEL_VERSION = "5";
 
 const PRECACHE_URLS = [

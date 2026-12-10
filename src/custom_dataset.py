@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from src.landmark_features import landmarks_to_features
+from src.landmark_features import landmarks_to_features_batch
 
 DATASET_PATH = Path(__file__).resolve().parent.parent / "data" / "gesture_landmarks.jsonl"
 
@@ -53,13 +53,13 @@ def append_sample(
         handle.write(json.dumps(payload) + "\n")
 
 
-def load_dataset(
+def load_landmarks(
     dataset_path: Path | None = None,
     *,
     min_samples_per_label: int = 20,
     extra_datasets: list[Path] | None = None,
-) -> tuple[np.ndarray, np.ndarray, dict[str, int], Path]:
-    """Load dataset from JSONL (plus optional extra JSONL files) and return feature matrix, labels, and counts."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, int], Path]:
+    """Load raw samples in file order: (landmarks (n,21,3), handedness, labels, counts, path)."""
     path = dataset_path or DATASET_PATH
     if not path.exists():
         raise DatasetError(
@@ -67,9 +67,9 @@ def load_dataset(
         )
 
     all_paths = [path] + [p for p in (extra_datasets or []) if p.exists()]
-    X: list[np.ndarray] = []
+    L: list[list[tuple[float, float, float]]] = []
+    H: list[str] = []
     y: list[str] = []
-    counts: Counter[str] = Counter()
 
     for current_path in all_paths:
         with current_path.open("r", encoding="utf-8") as handle:
@@ -85,19 +85,15 @@ def load_dataset(
                 label_raw = str(record.get("label", "")).strip()
                 if not label_raw:
                     raise DatasetError(f"Missing label in {current_path} at line {line_number}.")
-                label = canonical_label(label_raw)
-
                 handedness = str(record.get("handedness", "Right")).strip() or "Right"
-                handedness = handedness if handedness in {"Left", "Right"} else "Right"
-                landmarks = _parse_landmarks(record.get("landmarks"))
+                L.append(_parse_landmarks(record.get("landmarks")))
+                H.append(handedness if handedness in {"Left", "Right"} else "Right")
+                y.append(canonical_label(label_raw))
 
-                X.append(landmarks_to_features(landmarks, handedness))
-                y.append(label)
-                counts[label] += 1
-
-    if not X:
+    if not y:
         raise DatasetError(f"Dataset at {path} has no samples.")
 
+    counts = Counter(y)
     kept = {label for label, count in counts.items() if count >= min_samples_per_label}
     if len(kept) < 2:
         raise DatasetError(
@@ -105,14 +101,25 @@ def load_dataset(
             f"Current counts: {dict(counts)}"
         )
 
-    if kept != set(counts):
-        filtered_X: list[np.ndarray] = []
-        filtered_y: list[str] = []
-        for features, label in zip(X, y):
-            if label in kept:
-                filtered_X.append(features)
-                filtered_y.append(label)
-        X = filtered_X
-        y = filtered_y
+    mask = np.array([label in kept for label in y])
+    labels = np.array(y)[mask]
+    return (
+        np.array(L, dtype=np.float64)[mask],
+        np.array(H)[mask],
+        labels,
+        dict(Counter(labels.tolist())),
+        path,
+    )
 
-    return np.array(X, dtype=np.float32), np.array(y), dict(Counter(y)), path
+
+def load_dataset(
+    dataset_path: Path | None = None,
+    *,
+    min_samples_per_label: int = 20,
+    extra_datasets: list[Path] | None = None,
+) -> tuple[np.ndarray, np.ndarray, dict[str, int], Path]:
+    """Load dataset from JSONL (plus optional extra JSONL files) and return feature matrix, labels, and counts."""
+    L, H, y, counts, path = load_landmarks(
+        dataset_path, min_samples_per_label=min_samples_per_label, extra_datasets=extra_datasets
+    )
+    return landmarks_to_features_batch(L, H), y, counts, path

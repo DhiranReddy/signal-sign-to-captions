@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from src.landmark_features import landmarks_to_features  # noqa: E402
-from src.ml_gesture_model import summarize_weak_classes  # noqa: E402
+from src.ml_gesture_model import REJECT_LABEL, summarize_weak_classes  # noqa: E402
 from src.model_io import ModelError, load_model  # noqa: E402
 from src.profile_paths import model_path_for_profile  # noqa: E402
 from src.sequence_model import SEQUENCE_MODEL_PATH  # noqa: E402
@@ -69,17 +69,26 @@ def main() -> int:
         rows.append(landmarks_to_features([tuple(p) for p in hand], "Right"))
 
     probs = clf.predict_proba(np.array(rows, dtype=np.float32))
-    counts = Counter(encoder.classes_[i] for i in probs.argmax(1))
+    # Rejecting a random noisy hand as NO_SIGN is correct behaviour, not
+    # collapse: only probes captioned as a real label count toward it.
+    all_counts = Counter(encoder.classes_[i] for i in probs.argmax(1))
+    rejected = all_counts.pop(REJECT_LABEL, 0)
+    counts = all_counts or Counter({REJECT_LABEL: 0})
     top_label, top_count = counts.most_common(1)[0]
     share = top_count / len(probs)
     ordered = np.sort(probs, axis=1)
-    never = [c for c in encoder.classes_ if c not in counts]
+    never = [c for c in encoder.classes_ if c not in counts and c != REJECT_LABEL]
 
     accuracy = metadata.get("test_accuracy")
     weakest = metadata.get("weakest_classes") or summarize_weak_classes(
         metadata.get("classification_report"), limit=5
     )
-    all_classes = summarize_weak_classes(metadata.get("classification_report"), limit=0)
+    # Judge letters on cross-validated F1 when available: the single held-out
+    # block has ~60 rows per letter, so one hard session swings it by 10 points.
+    all_classes = summarize_weak_classes(
+        metadata.get("cv_classification_report") or metadata.get("classification_report"),
+        limit=0,
+    )
     below_floor = [w for w in all_classes if w["f1"] < args.min_class_f1]
     confusions = metadata.get("top_confusions") or []
 
@@ -89,9 +98,15 @@ def main() -> int:
         verdict = ("NO ACCURACY DATA — probes look reasonable" if healthy
                    else "MODEL IS DEGENERATE — do not rely on it")
     else:
-        healthy = accuracy >= MIN_TEST_ACCURACY and not collapsed and not below_floor
-        verdict = ("MODEL LOOKS USABLE" if healthy
-                   else "MODEL IS DEGENERATE — do not rely on it")
+        degenerate = accuracy < MIN_TEST_ACCURACY or collapsed
+        healthy = not degenerate and not below_floor
+        if healthy:
+            verdict = "MODEL LOOKS USABLE"
+        elif degenerate:
+            verdict = "MODEL IS DEGENERATE — do not rely on it"
+        else:
+            verdict = ("WEAK LETTERS — usable overall, but the letters above miss "
+                       "the F1 floor; record more samples of them")
 
     seq_summary = None
     seq_ok = True
@@ -140,6 +155,7 @@ def main() -> int:
                 "distinct_predictions": len(counts),
                 "top_label": str(top_label),
                 "top_share": round(float(share), 4),
+                "rejected_share": round(rejected / len(probs), 4),
                 "mean_top_probability": round(float(ordered[:, -1].mean()), 4),
                 "unseen_on_probes": list(map(str, never)),
                 "weakest_classes": weakest,
@@ -173,6 +189,7 @@ def main() -> int:
 
     print(f"\nsynthetic probes       : {len(probs)}")
     print(f"distinct predictions   : {len(counts)}")
+    print(f"rejected as NO_SIGN    : {rejected / len(probs):.1%} of probes")
     print(f"most common label      : {top_label} ({share:.1%} of probes)")
     print(f"mean top probability   : {ordered[:, -1].mean():.3f}")
     if never:

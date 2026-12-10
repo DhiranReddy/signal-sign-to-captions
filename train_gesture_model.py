@@ -63,17 +63,22 @@ def parse_args() -> argparse.Namespace:
         help="Random seed for deterministic train/validation split",
     )
     parser.add_argument(
-        "--balance-target-per-label",
+        "--augment-copies",
         type=int,
-        default=220,
-        help="Upsample minority classes to this many training samples (capped by largest class)",
+        default=3,
+        help="Geometric variants (rotation, stretch, joint jitter) added per training hand; 0 disables",
     )
     parser.add_argument(
-        "--augment-noise-std",
+        "--reject-ratio",
         type=float,
-        default=0.0,
-        help="Feature-space Gaussian noise std for synthetic samples. "
-             "Off by default: it measurably lowered accuracy (-3.2 points)",
+        default=0.25,
+        help="Synthetic NO_SIGN 'between signs' rows, as a share of training rows; 0 disables",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=["sklearn", "torch"],
+        default="sklearn",
+        help="Trainer: sklearn MLP (default) or a PyTorch BatchNorm/dropout MLP (needs torch)",
     )
     parser.add_argument(
         "--quality-check",
@@ -131,8 +136,9 @@ def main() -> None:
             min_samples_per_label=args.min_samples_per_label,
             test_size=args.test_size,
             random_state=args.random_state,
-            balance_target_per_label=args.balance_target_per_label,
-            augment_noise_std=args.augment_noise_std,
+            augment_copies=args.augment_copies,
+            reject_ratio=args.reject_ratio,
+            backend=args.backend,
         )
     except DatasetError as exc:
         print(f"Training failed: {exc}")
@@ -145,15 +151,23 @@ def main() -> None:
     print(f"Samples: {metadata.get('sample_count')}")
     print(f"Labels: {len(metadata.get('label_counts', {}))}")
     print(
-        "Balanced train samples: "
-        f"{metadata.get('train_samples', 0)}"
-        f" -> {metadata.get('train_samples_after_balance', 0)}"
+        "Training rows: "
+        f"{metadata.get('train_samples', 0)} real"
+        f" -> {metadata.get('train_rows_after_augmentation', 0)} after augmentation + NO_SIGN"
     )
-    print(f"Augmented samples created: {metadata.get('augmented_samples_created', 0)}")
     print()
 
     accuracy = metadata.get("test_accuracy", 0.0)
-    print(f"Held-out accuracy : {accuracy:.2%}  ({len(metadata.get('split', {}).get('test_indices', []))} samples)")
+    print(f"Held-out accuracy : {accuracy:.2%}  (last 20% of each label, unseen session)  ({len(metadata.get('split', {}).get('test_indices', []))} samples)")
+
+    print(
+        f"Gated live output : {metadata.get('accepted_correct_rate', 0):.2%} correct, "
+        f"{metadata.get('accepted_wrong_rate', 0):.2%} wrong, rest held back"
+    )
+    print(
+        f"Between-sign poses captioned as a letter: "
+        f"{metadata.get('transition_false_accept_rate', 0):.2%}  (lower is better)"
+    )
 
     cv_mean = metadata.get("cv_accuracy_mean")
     if cv_mean is not None:

@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.landmark_features import landmarks_to_features  # noqa: E402
 from src.model_io import load_model  # noqa: E402
-from src.ml_gesture_model import MLGestureClassifier  # noqa: E402
+from src.ml_gesture_model import REJECT_LABEL, MLGestureClassifier  # noqa: E402
 
 WEB = ROOT / "web"
 N_CASES = 200
@@ -113,6 +113,7 @@ def main() -> int:
         gated = (
             conf >= MLGestureClassifier.MIN_CONFIDENCE
             and margin >= MLGestureClassifier.MIN_MARGIN
+            and str(clf.classes_[idx]) != REJECT_LABEL
         )
         py_labels.append(str(clf.classes_[idx]) if gated else None)
         py_conf.append(conf)

@@ -85,7 +85,10 @@ class DenseMLP:
 
 
 def _extract(estimator) -> tuple[list, np.ndarray | None, np.ndarray | None]:
-    """Pull weights and any standardiser out of a fitted sklearn pipeline."""
+    """Pull weights and any standardiser out of a fitted sklearn pipeline or DenseMLP."""
+    if isinstance(estimator, DenseMLP):
+        return list(estimator.layers), estimator.mean, estimator.scale
+
     from sklearn.neural_network import MLPClassifier
     from sklearn.pipeline import Pipeline
     from sklearn.preprocessing import StandardScaler

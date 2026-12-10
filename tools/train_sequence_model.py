@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 from src.constants import INDEX_TIP, PINKY_TIP, WRIST  # noqa: E402
 from src.custom_dataset import DATASET_PATH  # noqa: E402
 from src.finger_geometry import get_detailed_finger_states, palm_size  # noqa: E402
+from src.ml_gesture_model import contiguous_split  # noqa: E402
 from src.model_io import save_model  # noqa: E402
 from src.sequence_model import (  # noqa: E402
     SEQUENCE_MODEL_PATH,
@@ -182,6 +183,7 @@ def _animate_pose(
 def build_sequence_dataset(
     seed: int = 42,
     sequence_dataset_path: Path | None = None,
+    real_clips: list[tuple[str, list[SequenceFrame]]] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     rng = np.random.default_rng(seed)
     poses = _load_real_poses()
@@ -424,7 +426,8 @@ def build_sequence_dataset(
         y_rows.append("STATIC")
 
     # 8. Merge any real recorded motion clips from gesture_sequences.jsonl (repeat x4 for calibration weight)
-    real_clips = load_real_sequences(sequence_dataset_path)
+    if real_clips is None:
+        real_clips = load_real_sequences(sequence_dataset_path)
     for label, frames in real_clips:
         feat = frames_to_sequence_features(frames)
         for _ in range(4):
@@ -439,7 +442,16 @@ def main() -> int:
     parser.add_argument("--sequences", type=Path, default=None, help="Optional gesture_sequences.jsonl path")
     args = parser.parse_args()
 
-    X, y = build_sequence_dataset(seed=42, sequence_dataset_path=args.sequences)
+    # Real clips are split BEFORE the 4x repetition, otherwise copies of one
+    # clip land on both sides. The synthetic score only measures how well the
+    # net learns the generator; real_clip_accuracy is the number that matters.
+    real = load_real_sequences(args.sequences)
+    real_train, real_test = real, []
+    if real:
+        tr, te = contiguous_split(np.array([lbl for lbl, _ in real]), 0.3)
+        real_train, real_test = [real[i] for i in tr], [real[i] for i in te]
+
+    X, y = build_sequence_dataset(seed=42, real_clips=real_train)
     encoder = LabelEncoder()
     y_enc = encoder.fit_transform(y)
 
@@ -460,11 +472,23 @@ def main() -> int:
     clf.fit(X_train, y_train)
     acc = float(np.mean(clf.predict(X_test) == y_test))
     cv = cross_val_score(clf, X, y_enc, cv=5, n_jobs=-1)
+    known = [(lbl, fr) for lbl, fr in real_test if lbl in set(encoder.classes_)]
+    real_acc = (
+        float(np.mean(
+            clf.predict(np.array([frames_to_sequence_features(fr) for _, fr in known]))
+            == encoder.transform([lbl for lbl, _ in known])
+        ))
+        if known else None
+    )
 
     metadata = {
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "sample_count": int(len(y)),
+        "test_data": "synthetic trajectories from the clip generator",
         "test_accuracy": acc,
+        "real_clip_count": len(real),
+        "real_clip_test_count": len(known),
+        "real_clip_accuracy": real_acc,
         "cv_accuracy_mean": float(cv.mean()),
         "cv_accuracy_std": float(cv.std()),
         "architecture": f"128 -> 80 (ReLU) -> 40 (ReLU) -> {len(encoder.classes_)} (Softmax)",
@@ -475,7 +499,11 @@ def main() -> int:
 
     print(f"Sequence MLP saved   : {SEQUENCE_MODEL_PATH}")
     print(f"Exported web model   : {WEB_ASSETS / 'sequence_mlp.json'}")
-    print(f"Held-out accuracy    : {acc:.2%} ({len(y_test)} test sequences)")
+    print(f"Synthetic accuracy   : {acc:.2%} ({len(y_test)} generated sequences; measures the generator, not real signing)")
+    if real_acc is None:
+        print("Real-clip accuracy   : n/a — record clips in the web app (Teach Your Hand) and pass --sequences")
+    else:
+        print(f"Real-clip accuracy   : {real_acc:.2%} ({len(known)} held-out recorded clips)  <- quote this one")
     print(f"5-fold CV accuracy   : {cv.mean():.2%} +/- {cv.std():.2%}")
     return 0
 
