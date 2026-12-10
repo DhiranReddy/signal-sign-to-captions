@@ -34,7 +34,7 @@ from src.sequence_model import (  # noqa: E402
     SequenceFrame,
     frames_to_sequence_features,
 )
-from tools.export_web_assets import WEB_ASSETS, export_model  # noqa: E402
+from tools.export_web_assets import WEB_ASSETS, export_model, stamp_model_version  # noqa: E402
 
 
 SEQUENCE_DATASET_PATH = DATASET_PATH.parent / "gesture_sequences.jsonl"
@@ -496,6 +496,7 @@ def main() -> int:
 
     save_model(SEQUENCE_MODEL_PATH, clf, [str(c) for c in encoder.classes_], metadata)
     export_model(SEQUENCE_MODEL_PATH, WEB_ASSETS / "sequence_mlp.json")
+    stamp_model_version()
 
     print(f"Sequence MLP saved   : {SEQUENCE_MODEL_PATH}")
     print(f"Exported web model   : {WEB_ASSETS / 'sequence_mlp.json'}")

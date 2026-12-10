@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -99,6 +101,39 @@ def export_wordlist(out_path: Path, size: int = WORDLIST_SIZE) -> int:
     return len(words)
 
 
+def model_version(model_dir: Path = WEB_ASSETS) -> str:
+    """Content hash of every exported model file."""
+    digest = hashlib.sha256()
+    for path in sorted(model_dir.glob("*.json")):
+        digest.update(path.name.encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:10]
+
+
+MODEL_VERSION_FILES = (ROOT / "web" / "src" / "main.js", ROOT / "web" / "sw.js")
+MODEL_VERSION_RE = re.compile(r'const MODEL_VERSION = "([^"]*)";')
+
+
+def stamp_model_version() -> str:
+    """
+    Write the model hash into the browser's model URLs (?v=<hash>).
+
+    Model files are served immutable for a year, so a model exported under an
+    unchanged URL would never reach returning visitors, and a new feature
+    extractor would meet the old weights. Stamping at export time makes that
+    impossible to forget.
+    """
+    version = model_version()
+    for path in MODEL_VERSION_FILES:
+        text = path.read_text(encoding="utf-8")
+        if not MODEL_VERSION_RE.search(text):
+            raise RuntimeError(f"{path} has no MODEL_VERSION constant to stamp")
+        path.write_text(
+            MODEL_VERSION_RE.sub(f'const MODEL_VERSION = "{version}";', text), encoding="utf-8"
+        )
+    return version
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Export web inference assets")
     parser.add_argument("--profile", default="default", help="Profile whose model to export")
@@ -136,6 +171,8 @@ def main() -> int:
 
     count = export_wordlist(args.out_dir / "words.json", args.wordlist_size)
     print(f"Words  : {args.out_dir / 'words.json'} ({count} entries)")
+    if args.out_dir.resolve() == WEB_ASSETS.resolve():
+        print(f"Version: {stamp_model_version()}  (stamped into main.js and sw.js)")
     return 0
 
 

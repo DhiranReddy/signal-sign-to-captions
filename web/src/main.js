@@ -95,8 +95,8 @@ const HAND_CONNECTIONS = [
   [0, 17],
 ];
 
-/** Bump when the exported model changes, so browsers refetch it. */
-const ASSET_VERSION = "4";
+/** Content hash of the exported models, stamped by tools/export_web_assets.py. */
+const MODEL_VERSION = "a8327dfd23";
 const CHANNEL = "signal-captions";
 const HOLD_CIRCUMFERENCE = 128.8;
 const STORAGE_KEY = "signal.settings.v1";
@@ -281,21 +281,30 @@ async function loadAssets() {
 
   const [vision, classifier, corrector, sequence] = await Promise.all([
     FilesetResolver.forVisionTasks(runtime.wasmBase),
-    GestureClassifier.load(`./public/model/gesture_mlp.json?v=${ASSET_VERSION}`),
-    SpellCorrector.load(`./public/model/words.json?v=${ASSET_VERSION}`),
-    SequenceClassifier.load(`./public/model/sequence_mlp.json?v=${ASSET_VERSION}`).catch(
+    GestureClassifier.load(`./public/model/gesture_mlp.json?v=${MODEL_VERSION}`),
+    SpellCorrector.load(`./public/model/words.json?v=${MODEL_VERSION}`),
+    SequenceClassifier.load(`./public/model/sequence_mlp.json?v=${MODEL_VERSION}`).catch(
       () => new SequenceClassifier(),
     ),
   ]);
   state.runtimeSource = runtime.source;
 
-  state.landmarker = await HandLandmarker.createFromOptions(vision, {
-    baseOptions: { modelAssetPath: runtime.task, delegate: "GPU" },
+  const landmarkerOptions = (delegate) => ({
+    baseOptions: { modelAssetPath: runtime.task, delegate },
     runningMode: "VIDEO",
     numHands: 2,
     minHandDetectionConfidence: 0.7,
     minTrackingConfidence: 0.6,
   });
+  // No WebGL (hardware acceleration off, VMs, some Linux drivers) makes the
+  // GPU delegate throw; the CPU delegate is slower but keeps the app working.
+  try {
+    state.landmarker = await HandLandmarker.createFromOptions(vision, landmarkerOptions("GPU"));
+    state.delegate = "gpu";
+  } catch {
+    state.landmarker = await HandLandmarker.createFromOptions(vision, landmarkerOptions("CPU"));
+    state.delegate = "cpu";
+  }
 
   sequence.customRecorder = state.sequences;
   state.classifier = classifier;
@@ -311,7 +320,7 @@ async function loadAssets() {
 
   setStatus(
     dom.statusModel,
-    runtime.source === "vendored" ? "ready (vendored)" : "ready (cdn)",
+    `ready (${runtime.source === "vendored" ? "vendored" : "cdn"}${state.delegate === "cpu" ? ", cpu" : ""})`,
     "ok",
   );
   syncVocabularyUI();
