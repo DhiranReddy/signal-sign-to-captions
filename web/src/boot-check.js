@@ -3,6 +3,13 @@
 (function () {
   var note = document.getElementById("onboard-note");
   var btn = document.getElementById("start-btn");
+  var originalNote = note ? note.innerHTML : "";
+  var SLOW = "Still downloading the recognizer";
+
+  // Called by main.js once the recognizer is ready.
+  window.signalRestoreNote = function () {
+    if (note && note.textContent.indexOf(SLOW) === 0) note.innerHTML = originalNote;
+  };
 
   function fail(html) {
     if (note) note.innerHTML = html;
@@ -33,13 +40,21 @@
   );
 
   // If the module never boots, say so rather than sitting on "loading…".
+  // A module that did boot but is still loading is a slow first download
+  // (~20 MB of WASM): telling that user to reload would restart it.
   setTimeout(function () {
     var status = document.getElementById("status-model");
-    if (status && status.textContent === "loading…") {
-      fail(
-        "The recognizer did not start. Hard-reload the page " +
-          "(<code>Cmd/Ctrl + Shift + R</code>) to clear a cached old copy.",
-      );
+    if (!status || status.textContent !== "loading…") return;
+    if (window.signalBooted) {
+      if (note) {
+        note.textContent =
+          SLOW + " — the first visit fetches about 20 MB; later visits load from cache.";
+      }
+      return;
     }
+    fail(
+      "The recognizer did not start. Hard-reload the page " +
+        "(<code>Cmd/Ctrl + Shift + R</code>) to clear a cached old copy.",
+    );
   }, 15000);
 })();

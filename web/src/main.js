@@ -15,41 +15,41 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=29";
-import { SpellCorrector, WordProcessor } from "./words.js?v=29";
-import { Speaker } from "./speech.js?v=29";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=29";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=29";
-import { Recognizer } from "./recognizer.js?v=29";
-import { fromTasksHandedness } from "./features.js?v=29";
-import { SequenceClassifier } from "./sequence.js?v=29";
-import { sfx } from "./audio.js?v=29";
+} from "./classifier.js?v=30";
+import { SpellCorrector, WordProcessor } from "./words.js?v=30";
+import { Speaker } from "./speech.js?v=30";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=30";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=30";
+import { Recognizer } from "./recognizer.js?v=30";
+import { fromTasksHandedness } from "./features.js?v=30";
+import { SequenceClassifier } from "./sequence.js?v=30";
+import { sfx } from "./audio.js?v=30";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=29";
+} from "./geometry.js?v=30";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=29";
-import { coachFeedback, PracticeSession } from "./practice.js?v=29";
-import { renderHand, hasDiagram } from "./handshape.js?v=29";
-import { GestureGuideController } from "./ui-guide.js?v=29";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=29";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=29";
-import { translatePhrase, translateText } from "./translate.js?v=29";
+} from "./commands.js?v=30";
+import { coachFeedback, PracticeSession } from "./practice.js?v=30";
+import { renderHand, hasDiagram } from "./handshape.js?v=30";
+import { GestureGuideController } from "./ui-guide.js?v=30";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=30";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=30";
+import { translatePhrase, translateText } from "./translate.js?v=30";
 import {
   FrameBudgetMonitor,
   PERF_AUTO,
   formatTelemetryPill,
   formatTelemetryStatus,
-} from "./telemetry.js?v=29";
+} from "./telemetry.js?v=30";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -324,6 +324,7 @@ async function loadAssets() {
     `ready (${runtime.source === "vendored" ? "vendored" : "cdn"}${state.delegate === "cpu" ? ", cpu" : ""})`,
     "ok",
   );
+  window.signalRestoreNote?.();
   syncVocabularyUI();
   render();
 }
@@ -1941,6 +1942,8 @@ function onKeyDown(event) {
 /* ----------------------------------------------------------------- init */
 
 function init() {
+  // Read by boot-check.js: the module ran, so a slow load is not a failed one.
+  window.signalBooted = true;
   if (!navigator.mediaDevices?.getUserMedia) {
     dom.startBtn.disabled = true;
     dom.onboardNote.textContent =
