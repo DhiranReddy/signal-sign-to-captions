@@ -410,6 +410,7 @@ Measured, not guessed (5-fold contiguous CV, same MLP):
   (250 vs ~330) and is G pointed down; cross-validated F1 sits at ~0.70 under
   every variant tried (rotation range, blend range, class balancing, PyTorch).
   `tools/diagnose_model.py` judges letters on cross-validated F1 and flags it
+  (a CI warning annotation; only a collapsed or sub-70% model fails the run)
   until more Q samples are recorded.
 - **Augment landmarks, not features.** Gaussian noise added to finished
   features cost 3.2 points; rotating and jittering the hand itself gains 1.
@@ -423,6 +424,25 @@ Measured, not guessed (5-fold contiguous CV, same MLP):
   generator. `real_clip_accuracy` in its metadata becomes the real number once
   clips recorded in *Teach Your Hand* are passed with `--sequences`; they are
   split before being oversampled so copies cannot leak into the test set.
+
+### How the browser combines model and rules
+
+`web/src/recognizer.js` asks, in order: your own calibration samples, then the
+model when it is confident (≥ 0.7), then the geometric rules for what the model
+cannot say (phrases and digits). Rule letters are used only with the model off.
+`python tools/eval_pipeline.py` runs the real recognizer in Node over the
+held-out photos and synthetic between-sign poses:
+
+| ALL mode | correct | wrong | between-sign captioned |
+|---|---:|---:|---:|
+| old order (rule phrases first, rule-letter fallback) | 62.2% | 37.6% | 91.9% |
+| **current order** | **90.7%** | **5.4%** | **42.1%** |
+
+Static phrase rules fired on a third of all letter photos (FOOD on E/M/O, YES
+on A, OK on F, PLEASE on C) and used to outrank a model that had read the
+letter correctly; rule letters alone are 27% accurate. A phrase whose
+handshape *is* a letter is still reachable in **Words** mode. A real open palm
+is `NO_SIGN` to the model, so HELLO still works in ALL mode.
 
 ### One handedness convention
 

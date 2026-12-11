@@ -3,24 +3,25 @@
  *
  * Priority, highest first:
  *   1. your calibration samples — recorded from your own hand
- *   2. the trained MLP          — letters only, when confident
- *   3. the geometric rules      — everything else, and the fallback
+ *   2. the trained MLP          — whatever it knows, when confident
+ *   3. the geometric rules      — phrases and digits the model cannot say;
+ *                                 letters only when the model is off
  *
- * The model covers A-Z plus NO_SIGN, a trained "between two signs" class that
- * makes it stay silent instead of guessing a letter. It scores 89.8% under
- * 5-fold contiguous cross-validation on 8411 real photographs
- * (tools/fetch_dataset.py builds that set). Digits and phrases are not in its
- * vocabulary at all, so the rules own those outright and also catch anything
- * the model is unsure about or rejects.
- *
- * Which of the two is better on a given webcam is genuinely unknown — the
- * model's accuracy is measured on posed photos, a different distribution from
- * live video — so the model stays switchable rather than assumed correct.
+ * Measured on 1,682 held-out photos (letters) plus synthetic between-sign
+ * poses, ALL mode:
+ *   rules-first phrases + rule-letter fallback (old): 62% right, 38% wrong,
+ *     92% of between-sign poses captioned
+ *   this order:                                        91% right, 5% wrong, 42%
+ * Static phrase rules fired on a third of all letter photos (FOOD on E/M/O,
+ * YES on A, OK on F, PLEASE on C) and used to outrank a model that had read
+ * the letter correctly; rule letters alone are 27% accurate. Phrases that
+ * share a letter's handshape are still reachable in Words mode. A real open
+ * palm is NO_SIGN to the model, so HELLO still comes from the rules.
  */
 
-import { landmarksToFeatures } from "./features.js?v=28";
-import { SequenceClassifier } from "./sequence.js?v=28";
-import { classifyByRules } from "./rules.js?v=28";
+import { landmarksToFeatures } from "./features.js?v=29";
+import { SequenceClassifier } from "./sequence.js?v=29";
+import { classifyByRules } from "./rules.js?v=29";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;
@@ -29,7 +30,7 @@ const MIN_VOTES = 3;
 const RULE_CONFIDENCE = 0.9;
 /** Personal samples must clear this before they override the rules. */
 const PERSONAL_MIN = 0.6;
-/** The model must be clearly confident before it outranks the rules. */
+/** The model must be clearly confident before it speaks. */
 const MODEL_MIN = 0.7;
 
 function categoryFor(label) {
@@ -164,30 +165,6 @@ export class Recognizer {
       }
     }
 
-    const pixels = landmarks.map((p) => ({ x: p.x * width, y: p.y * height }));
-    const rule = classifyByRules(pixels, handedness, this.mode);
-    const modelCoversRulePhrase = Boolean(
-      rule && this.classifier?.labels?.includes(rule.label),
-    );
-
-    // Outside Letters mode, curated phrase gestures (HELLO, YES, NO, OK, LOVE,
-    // WATER, HELP, etc.) must outrank an A-Z-only MLP. If the trained MLP has
-    // learned that phrase directly (expanded neural model), let it run first.
-    if (
-      this.mode !== "letters" &&
-      rule?.category === "phrase" &&
-      !modelCoversRulePhrase &&
-      this.#allowed(rule.label)
-    ) {
-      return {
-        label: rule.label,
-        confidence: RULE_CONFIDENCE,
-        category: rule.category,
-        source: "rules",
-        runnerUp: null,
-      };
-    }
-
     if (this.useModel && this.classifier) {
       const guess = this.classifier.predict(landmarks, handedness, width, height);
       if (guess.label && guess.confidence >= MODEL_MIN && this.#allowed(guess.label)) {
@@ -201,17 +178,22 @@ export class Recognizer {
       }
     }
 
-    if (rule && this.#allowed(rule.label)) {
-      return {
-        label: rule.label,
-        confidence: RULE_CONFIDENCE,
-        category: rule.category,
-        source: "rules",
-        runnerUp: null,
-      };
-    }
-
-    return none;
+    const pixels = landmarks.map((p) => ({ x: p.x * width, y: p.y * height }));
+    const rule = classifyByRules(pixels, handedness, this.mode);
+    if (!rule || !this.#allowed(rule.label)) return none;
+    // Rule letters (27% accurate on held-out photos) only stand in for an
+    // absent model; when the model knows a label, its silence means "no".
+    const modelOn = Boolean(this.useModel && this.classifier);
+    const modelKnows =
+      modelOn && (this.classifier.labels?.includes(rule.label) ?? rule.category === "letter");
+    if (modelKnows) return none;
+    return {
+      label: rule.label,
+      confidence: RULE_CONFIDENCE,
+      category: rule.category,
+      source: "rules",
+      runnerUp: null,
+    };
   }
 
   /** Test seam: single-frame result without the smoothing window. */

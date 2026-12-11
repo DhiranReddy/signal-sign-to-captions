@@ -106,15 +106,15 @@ test("turning the model off falls back to the rules", () => {
   assert.equal(calls.length, 0, "a disabled model must not be consulted");
 });
 
-test("an unconfident model defers to the rules", () => {
+test("an unconfident model is not overridden by a rule letter", () => {
+  // Rule letters are 27% accurate on held-out photos; the model's doubt wins.
   const classifier = {
     predict: () => ({ label: "Q", confidence: 0.55 }),
     setMode() {},
     reset() {},
   };
   const result = make({ classifier }).recognizeFrame(norm(PEACE), "Right", W, H);
-  assert.equal(result.source, "rules");
-  assert.notEqual(result.label, "Q");
+  assert.equal(result.label, null);
 });
 
 test("digits and phrases still come from the rules", () => {
@@ -208,7 +208,9 @@ test("smoothing holds a steady reading across frames", () => {
   assert.ok(last.confidence > 0);
 });
 
-test("in mixed mode, phrases are not hijacked by a lookalike A-Z MLP prediction", () => {
+test("in mixed mode a confident letter beats a lookalike phrase rule; Words mode keeps the phrase", () => {
+  // Static phrase rules fired on a third of held-out letter photos; letting
+  // them outrank a confident model made ALL mode 38% wrong.
   const classifier = {
     predict: () => ({ label: "B", confidence: 0.96, runnerUp: { label: "U", confidence: 0.02 } }),
     setMode() {},
@@ -216,16 +218,28 @@ test("in mixed mode, phrases are not hijacked by a lookalike A-Z MLP prediction"
   };
   const r = make({ classifier });
   r.setMode("all");
-  // OPEN is a Left-hand fixture matching phrase HELLO — MLP guessing "B" must NOT hijack it in MODE_ALL
   const allResult = r.recognizeFrame(norm(OPEN), "Left", W, H);
-  assert.equal(allResult.label, "HELLO");
-  assert.equal(allResult.source, "rules");
+  assert.equal(allResult.label, "B");
+  assert.equal(allResult.source, "model");
 
-  // Switching to Letters mode gives the A-Z MLP precedence again
-  r.setMode("letters");
-  const lettersResult = r.recognizeFrame(norm(OPEN), "Left", W, H);
-  assert.equal(lettersResult.label, "B");
-  assert.equal(lettersResult.source, "model");
+  r.setMode("words");
+  const wordsResult = r.recognizeFrame(norm(OPEN), "Left", W, H);
+  assert.equal(wordsResult.label, "HELLO");
+  assert.equal(wordsResult.source, "rules");
+});
+
+test("when the model rejects the hand (NO_SIGN), phrases still come from the rules", () => {
+  // The real model calls an open palm NO_SIGN, so HELLO stays reachable in ALL mode.
+  const classifier = {
+    predict: () => ({ label: null, confidence: 0.9 }),
+    setMode() {},
+    reset() {},
+  };
+  const r = make({ classifier });
+  r.setMode("all");
+  const result = r.recognizeFrame(norm(OPEN), "Left", W, H);
+  assert.equal(result.label, "HELLO");
+  assert.equal(result.source, "rules");
 });
 
 test("when the trained MLP includes phrase labels, neural inference takes priority over rules", () => {

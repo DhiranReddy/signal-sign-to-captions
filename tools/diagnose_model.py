@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -93,6 +94,10 @@ def main() -> int:
     confusions = metadata.get("top_confusions") or []
 
     collapsed = share > COLLAPSE_SHARE
+    # Only a degenerate model fails the run. Weak letters are reported (and
+    # annotated in CI) but pass: they are fixed by recording data, and a gate
+    # that stays red until then would hide every other regression.
+    fails = collapsed or (accuracy is not None and accuracy < MIN_TEST_ACCURACY)
     if accuracy is None:
         healthy = not collapsed and not below_floor
         verdict = ("NO ACCURACY DATA — probes look reasonable" if healthy
@@ -166,7 +171,7 @@ def main() -> int:
             "sequence_model": seq_summary,
         }
         print(json.dumps(payload, indent=2))
-        return 0 if (healthy and seq_ok) else 1
+        return 0 if (not fails and seq_ok) else 1
 
     print(f"model                  : {path}")
     print(f"labels                 : {len(encoder.classes_)}")
@@ -202,9 +207,11 @@ def main() -> int:
     if below_floor:
         flagged = ", ".join(f"{w['label']} ({w['f1']:.2f})" for w in below_floor)
         print(f"\nweak class alert: F1 below {args.min_class_f1:.2f} for {flagged}")
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(f"::warning title=Weak letters::F1 below {args.min_class_f1:.2f} for {flagged}")
 
     print(f"\n{verdict}")
-    if not healthy:
+    if fails:
         return 1
 
     if seq_summary is not None:

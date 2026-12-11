@@ -71,6 +71,7 @@ def main() -> int:
     run([sys.executable, "tools/check_web_parity.py"], "Python/Web ML parity")
     run([sys.executable, "tools/check_rules_parity.py"], "Python/Web rule parity")
     run([sys.executable, "tools/diagnose_model.py"], "Model diagnostics")
+    run([sys.executable, "tools/eval_pipeline.py"], "End-to-end recognizer accuracy")
     print("\nALL CHECKS PASSED")
     return 0
 
