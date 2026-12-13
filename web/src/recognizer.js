@@ -25,9 +25,9 @@
  * palm is NO_SIGN to the model, so HELLO still comes from the rules.
  */
 
-import { landmarksToFeatures } from "./features.js?v=33";
-import { SequenceClassifier } from "./sequence.js?v=33";
-import { classifyByRules } from "./rules.js?v=33";
+import { landmarksToFeatures } from "./features.js?v=34";
+import { SequenceClassifier } from "./sequence.js?v=34";
+import { classifyByRules } from "./rules.js?v=34";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;

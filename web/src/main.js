@@ -15,41 +15,42 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=33";
-import { SpellCorrector, WordProcessor } from "./words.js?v=33";
-import { Speaker } from "./speech.js?v=33";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=33";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=33";
-import { Recognizer } from "./recognizer.js?v=33";
-import { fromTasksHandedness } from "./features.js?v=33";
-import { SequenceClassifier } from "./sequence.js?v=33";
-import { sfx } from "./audio.js?v=33";
+} from "./classifier.js?v=34";
+import { SpellCorrector, WordProcessor } from "./words.js?v=34";
+import { COOLDOWN_MS, holdNeutral, holdUpdate, markCommitted } from "./commit.js?v=34";
+import { Speaker } from "./speech.js?v=34";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=34";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=34";
+import { Recognizer } from "./recognizer.js?v=34";
+import { fromTasksHandedness } from "./features.js?v=34";
+import { SequenceClassifier } from "./sequence.js?v=34";
+import { sfx } from "./audio.js?v=34";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=33";
+} from "./geometry.js?v=34";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=33";
-import { coachFeedback, PracticeSession } from "./practice.js?v=33";
-import { renderHand, hasDiagram } from "./handshape.js?v=33";
-import { GestureGuideController } from "./ui-guide.js?v=33";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=33";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=33";
-import { translatePhrase, translateText } from "./translate.js?v=33";
+} from "./commands.js?v=34";
+import { coachFeedback, PracticeSession } from "./practice.js?v=34";
+import { renderHand, hasDiagram } from "./handshape.js?v=34";
+import { GestureGuideController } from "./ui-guide.js?v=34";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=34";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=34";
+import { translatePhrase, translateText } from "./translate.js?v=34";
 import {
   FrameBudgetMonitor,
   PERF_AUTO,
   formatTelemetryPill,
   formatTelemetryStatus,
-} from "./telemetry.js?v=33";
+} from "./telemetry.js?v=34";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -101,7 +102,6 @@ const MODEL_VERSION = "5a78d03ad7";
 const CHANNEL = "signal-captions";
 const HOLD_CIRCUMFERENCE = 128.8;
 const STORAGE_KEY = "signal.settings.v1";
-const COOLDOWN_MS = 600;
 
 const MODE_HINTS = {
   [MODE_ALL]: "Everything at once. Switch to Letters when fingerspelling a name.",
@@ -815,13 +815,8 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
   const text = labelToText(label);
 
   if (!label) {
-    if (!state.neutralSince) state.neutralSince = now;
-    // After ~150ms of neutral pose or no hand, allow the same letter to be signed again (e.g. double letters "LL")
-    if (now - state.neutralSince > 150) {
-      state.lastCommitted = "";
-    }
-    state.currentLabel = null;
-    state.holdStart = 0;
+    // After a short neutral pause the same letter may be signed again ("LL").
+    holdNeutral(state, now);
     words.clearPreview();
     if (!state.practicing && words.onIdle(now)) {
       state.lastCommitted = "";
@@ -835,8 +830,6 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
     render(now);
     return;
   }
-
-  state.neutralSince = null;
 
   const SOURCE_NAMES = {
     you: state.calibration.mode === "softmax-nn" ? "Personal NN" : "Your calibration",
@@ -860,28 +853,18 @@ function step(landmarks, handedness, now, secondaryLandmarks = null, secondaryHa
   }
   words.setPreview(text);
 
-  if (source === "motion" || source === "sequence-nn" || source === "sequence-custom") {
-    if (now >= state.cooldownUntil) {
-      commitRecognizedGesture(label, text, category, now);
-    }
+  const instant = source === "motion" || source === "sequence-nn" || source === "sequence-custom";
+  const { progress, commit } = holdUpdate(state, label, now, settings.holdMs, { instant });
+  if (instant) {
+    if (commit) commitRecognizedGesture(label, text, category, now);
     render(now);
     return;
   }
 
-  if (label !== state.currentLabel) {
-    state.currentLabel = label;
-    state.holdStart = now;
-  }
-
-  const progress = Math.min(1, (now - state.holdStart) / settings.holdMs);
   dom.hold.hidden = false;
   dom.holdText.textContent = text;
   dom.holdFill.style.strokeDashoffset = String(HOLD_CIRCUMFERENCE * (1 - progress));
-
-  if (progress >= 1 && now >= state.cooldownUntil && text !== state.lastCommitted) {
-    commitRecognizedGesture(label, text, category, now);
-    state.holdStart = now;
-  }
+  if (commit) commitRecognizedGesture(label, text, category, now);
 
   render();
 }
@@ -894,7 +877,7 @@ function commitRecognizedGesture(label, text, category, now) {
   if (state.practicing) {
     if (label === state.practice.currentTarget) {
       const hit = state.practice.recordHit(now);
-      state.lastCommitted = text;
+      state.lastCommitted = label;
       state.coachLockUntil = now + 700;
       sfx.playCommit();
       if (dom.coachFeedback) {
@@ -919,8 +902,7 @@ function commitRecognizedGesture(label, text, category, now) {
 
   const finalText = category === "phrase" ? translatePhrase(text, settings.lang) : text;
   state.words.addGesture(finalText, category);
-  state.lastCommitted = text;
-  state.currentLabel = null;
+  markCommitted(state, label, now);
   sfx.playLock();
   commitFeedback(state.words.lastCommitted);
 }

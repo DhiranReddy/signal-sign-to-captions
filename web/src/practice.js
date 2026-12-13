@@ -6,14 +6,14 @@
  * track per-sign accuracy, and recommend signs for Personal Neural calibration.
  */
 
-import { SHAPES } from "./handshape.js?v=33";
+import { SHAPES } from "./handshape.js?v=34";
 import {
   fingerStates,
   indexMiddleSpread,
   indexMiddleTogether,
   palmSize,
   pointingHorizontal,
-} from "./geometry.js?v=33";
+} from "./geometry.js?v=34";
 
 const STATS_STORAGE_KEY = "signal.practice.stats.v1";
 const FINGER_NAMES = ["index", "middle", "ring", "pinky"];

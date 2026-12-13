@@ -26,9 +26,13 @@ def check_asset_versions() -> None:
             for hit in re.finditer(r"\?v=(\d+)", line):
                 if hit.group(1) != expected:
                     mismatches.append(f"{path.relative_to(ROOT)}:{lineno}: ?v={hit.group(1)} != ?v={expected}")
+    # A module missing from the precache list breaks the app only offline.
+    for module in sorted((ROOT / "web" / "src").glob("*.js")):
+        if f"./src/{module.name}?v=" not in sw_text:
+            mismatches.append(f"web/sw.js: {module.name} is not precached")
     if mismatches:
         raise SystemExit("Asset version mismatch:\n" + "\n".join(mismatches))
-    print(f"[ok] Asset query versions match sw.js ASSET_VERSION={expected}")
+    print(f"[ok] Asset query versions match sw.js ASSET_VERSION={expected}; every module precached")
 
 
 def check_dom_ids() -> None:
