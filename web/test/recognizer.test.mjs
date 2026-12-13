@@ -159,6 +159,34 @@ test("your own samples outrank the rules", () => {
   assert.equal(mine.source, "you");
 });
 
+test("a taught sample that is only nearby does not override a confident model", () => {
+  store.clear();
+  const calibration = new Calibration();
+  const pixels = PEACE.map(([x, y]) => ({ x, y, z: 0 }));
+  for (let i = 0; i < 12; i += 1) calibration.add("THANK_YOU", pixels, "Right");
+
+  // Peace with both raised fingers half bent: close enough to match the
+  // taught shape (distance ~0.86), but not a copy of it.
+  const bent = PEACE.map((p) => [...p]);
+  bent[8] = [bent[8][0] + 15, bent[8][1] + 30];
+  bent[12] = [bent[12][0], bent[12][1] + 30];
+  const hand = norm(bent);
+  const near = calibration.predict(landmarksToFeatures(hand, "Right", W, H));
+  assert.ok(near && near.distance >= 0.5, `expected a loose match, got ${near?.distance}`);
+
+  const sure = { predict: () => ({ label: "D", confidence: 0.95 }), setMode() {}, reset() {} };
+  assert.equal(make({ calibration, classifier: sure }).recognizeFrame(hand, "Right", W, H).label, "D");
+
+  const unsure = { predict: () => ({ label: null, confidence: 0.4 }), setMode() {}, reset() {} };
+  const mine = make({ calibration, classifier: unsure }).recognizeFrame(hand, "Right", W, H);
+  assert.equal(mine.label, "THANK_YOU", "with the model unsure, your sample still answers");
+  assert.equal(mine.source, "you");
+  // A confident "between signs" (NO_SIGN) also vetoes a loose match.
+  const between = { predict: () => ({ label: null, confidence: 0.9, rejected: true }), setMode() {}, reset() {} };
+  const moving = make({ calibration, classifier: between }).recognizeFrame(hand, "Right", W, H);
+  assert.notEqual(moving.label, "THANK_YOU");
+});
+
 test("mode filters which labels may be returned", () => {
   const r = make();
   const hand = norm(INDEX_UP);

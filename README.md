@@ -439,7 +439,7 @@ Measured, not guessed (5-fold contiguous CV, same MLP):
 
 ### How the browser combines model and rules
 
-`web/src/recognizer.js` asks, in order: your own calibration samples, then the
+`web/src/recognizer.js` asks, in order: your own calibration samples (gated, below), then the
 model when it is confident (≥ 0.6), then the geometric rules for what the model
 cannot say (phrases and digits). Rule letters are used only with the model off.
 `python tools/eval_pipeline.py` runs the real recognizer in Node over the
@@ -460,6 +460,25 @@ is `NO_SIGN` to the model, so HELLO still works in ALL mode.
 Averaging seeds lowers the top probability, so the ensemble uses a lower
 threshold. It beats the single network at 0.6, 0.65 and 0.7 alike; 0.6 is
 the point that is better on all three columns at once.
+
+**Teach Your Hand is gated by the model.** Personal samples used to win
+whenever a pose was merely near one (k-NN distance < 1.45). Simulated by
+teaching the first 10 held-out photos of a letter and signing the rest of
+that session (`eval_pipeline.py` row `all, 10 taught/letter`), that let
+teaching **S** caption 141 other letters as S, and teaching all 26 letters
+*lowered* accuracy from 92.1% to 84.3% (13.3% wrong). A taught sample now
+wins when it is a near-copy (distance < 0.5, 99%+ precise) or when the model
+is not confident about a different label or about "between signs":
+
+| all 26 letters taught | correct | wrong | between-sign captioned |
+|---|---:|---:|---:|
+| nothing taught | 92.2% | 4.5% | 41.1% |
+| taught, old rule | 84.3% | 13.3% | 50.6% |
+| **taught, gated** | **93.2%** | **4.3%** | **42.7%** |
+
+The displayed confidence is honest: on the held-out photos the ensemble's
+expected calibration error is 2.1% (said 99% → right 97.5%), so no
+temperature scaling is applied.
 
 The desktop app (`src/gesture_ensemble.py`) follows the same order and is
 measured on the same cases; it scores identically. Its old order (rule phrases

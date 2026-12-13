@@ -2,7 +2,10 @@
  * Fuses the three sources of evidence into one reading.
  *
  * Priority, highest first:
- *   1. your calibration samples — recorded from your own hand
+ *   1. your calibration samples — recorded from your own hand; a near-copy
+ *                                 always wins, a looser match only when the
+ *                                 model is not confident about another label
+ *                                 or about "between signs"
  *   2. the trained MLP          — whatever it knows, when confident
  *   3. the geometric rules      — phrases and digits the model cannot say;
  *                                 letters only when the model is off
@@ -22,9 +25,9 @@
  * palm is NO_SIGN to the model, so HELLO still comes from the rules.
  */
 
-import { landmarksToFeatures } from "./features.js?v=32";
-import { SequenceClassifier } from "./sequence.js?v=32";
-import { classifyByRules } from "./rules.js?v=32";
+import { landmarksToFeatures } from "./features.js?v=33";
+import { SequenceClassifier } from "./sequence.js?v=33";
+import { classifyByRules } from "./rules.js?v=33";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;
@@ -33,6 +36,8 @@ const MIN_VOTES = 3;
 const RULE_CONFIDENCE = 0.9;
 /** Personal samples must clear this before they override the rules. */
 const PERSONAL_MIN = 0.6;
+/** Feature distance below which a taught sample beats a confident model (99%+ precise). */
+const PERSONAL_EXACT = 0.5;
 /** The model must be clearly confident before it speaks. */
 const MODEL_MIN = 0.6;
 
@@ -154,10 +159,28 @@ export class Recognizer {
   #single(landmarks, handedness, width, height) {
     const none = { label: null, confidence: 0, category: "none", source: null, runnerUp: null };
 
+    let sure = null;
+    let between = false;
+    if (this.useModel && this.classifier) {
+      const guess = this.classifier.predict(landmarks, handedness, width, height);
+      if (guess.label && guess.confidence >= MODEL_MIN && this.#allowed(guess.label)) sure = guess;
+      between = Boolean(guess.rejected) && guess.confidence >= MODEL_MIN;
+    }
+
     if (this.calibration?.isActive) {
       const features = landmarksToFeatures(landmarks, handedness, width, height);
       const personal = this.calibration.predict(features);
-      if (personal && personal.confidence >= PERSONAL_MIN && this.#allowed(personal.label)) {
+      // A taught sample wins when it is a near-copy of this pose, or when the
+      // model is not confidently naming something else. Letting any nearby
+      // sample win made teaching S caption 141 other letters as S, and
+      // teaching all 26 dropped held-out accuracy from 92% to 84%.
+      if (
+        personal &&
+        personal.confidence >= PERSONAL_MIN &&
+        this.#allowed(personal.label) &&
+        (personal.distance < PERSONAL_EXACT ||
+          (sure ? sure.label === personal.label : !between))
+      ) {
         return {
           label: personal.label,
           confidence: personal.confidence,
@@ -168,17 +191,14 @@ export class Recognizer {
       }
     }
 
-    if (this.useModel && this.classifier) {
-      const guess = this.classifier.predict(landmarks, handedness, width, height);
-      if (guess.label && guess.confidence >= MODEL_MIN && this.#allowed(guess.label)) {
-        return {
-          label: guess.label,
-          confidence: guess.confidence,
-          category: categoryFor(guess.label),
-          source: "model",
-          runnerUp: guess.runnerUp || null,
-        };
-      }
+    if (sure) {
+      return {
+        label: sure.label,
+        confidence: sure.confidence,
+        category: categoryFor(sure.label),
+        source: "model",
+        runnerUp: sure.runnerUp || null,
+      };
     }
 
     const pixels = landmarks.map((p) => ({ x: p.x * width, y: p.y * height }));

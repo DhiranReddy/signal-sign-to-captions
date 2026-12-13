@@ -7,7 +7,7 @@
  * disagreeing recognizers in the browser buys inconsistency, not accuracy.
  */
 
-import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=32";
+import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=33";
 
 const MIN_CONFIDENCE = 0.56;
 /** Trained "between two signs" class (src/ml_gesture_model.py REJECT_LABEL). */
@@ -157,7 +157,9 @@ export class GestureClassifier {
         : null;
     const margin = second === -1 ? confidence : confidence - probs[second];
     if (this.labels[best] === REJECT_LABEL || confidence < MIN_CONFIDENCE || margin < MIN_MARGIN) {
-      return { label: null, confidence, runnerUp };
+      // rejected: the model positively judged this "between signs", as
+      // opposed to being unsure which sign it is.
+      return { label: null, confidence, runnerUp, rejected: this.labels[best] === REJECT_LABEL };
     }
     return { label: this.labels[best], confidence, runnerUp };
   }

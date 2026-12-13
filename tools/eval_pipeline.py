@@ -4,7 +4,8 @@ End-to-end accuracy of the shipped recognizers, not just the model.
 
 Runs the real web/src/recognizer.js (model + rules + fusion) in Node over the
 model's held-out photos and over synthetic between-sign poses, and reports
-what a user would see captioned. The desktop app's Python fusion
+what a user would see captioned, also after teaching it the first 10 photos
+of every letter (Teach Your Hand). The desktop app's Python fusion
 (src/gesture_ensemble.py) is measured on the same cases. Use it before changing fusion order,
 thresholds, rules or the model.
 
@@ -37,9 +38,18 @@ MODES = ("all", "letters")
 DRIVER = """
 import { Recognizer } from "%(recognizer)s";
 import { GestureClassifier } from "%(classifier)s";
+import { Calibration } from "%(calibration)s";
 import { readFileSync } from "node:fs";
 
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+};
+
 const cases = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const TAUGHT = %(taught)s;
 const classifier = new GestureClassifier(JSON.parse(readFileSync(process.argv[3], "utf8")));
 const out = {};
 for (const mode of %(modes)s) {
@@ -50,26 +60,43 @@ for (const mode of %(modes)s) {
     r.recognizeFrame(c.lm.map(([x, y, z]) => ({ x, y, z })), c.h, 1, 1).label,
   );
 }
+// Teach Your Hand: the user records the first photos of each letter.
+const calibration = new Calibration();
+for (const i of JSON.parse(readFileSync(process.argv[4], "utf8"))) {
+  calibration.add(cases[i].y, cases[i].lm.map(([x, y, z]) => ({ x, y, z })), cases[i].h);
+}
+const taught = new Recognizer({ classifier, calibration, motion: null });
+taught.setMode("all");
+out[TAUGHT] = cases.map((c) =>
+  taught.recognizeFrame(c.lm.map(([x, y, z]) => ({ x, y, z })), c.h, 1, 1).label,
+);
 console.log(JSON.stringify(out));
 """
 
 
-def run_recognizer(cases: list[dict]) -> dict[str, list]:
+TEACH_PER_LETTER = 10
+TAUGHT = f"all, {TEACH_PER_LETTER} taught/letter"
+
+
+def run_recognizer(cases: list[dict], teach: list[int]) -> dict[str, list]:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         (tmp / "cases.json").write_text(json.dumps(cases), encoding="utf-8")
+        (tmp / "teach.json").write_text(json.dumps(teach), encoding="utf-8")
         (tmp / "driver.mjs").write_text(
             DRIVER
             % {
                 "recognizer": (WEB / "src" / "recognizer.js").as_uri(),
                 "classifier": (WEB / "src" / "classifier.js").as_uri(),
+                "calibration": (WEB / "src" / "calibration.js").as_uri(),
+                "taught": json.dumps(TAUGHT),
                 "modes": json.dumps(list(MODES)),
             },
             encoding="utf-8",
         )
         proc = subprocess.run(
             ["node", str(tmp / "driver.mjs"), str(tmp / "cases.json"),
-             str(WEB / "public" / "model" / "gesture_mlp.json")],
+             str(WEB / "public" / "model" / "gesture_mlp.json"), str(tmp / "teach.json")],
             capture_output=True, text=True,
         )
     if proc.returncode != 0:
@@ -99,9 +126,12 @@ def main() -> int:
     T[:, :, 0] += 320
     T[:, :, 1] += 400
 
-    cases = [{"lm": lm.tolist(), "h": h} for lm, h in zip(L, H)]
+    cases = [{"lm": lm.tolist(), "h": h, "y": str(t)} for lm, h, t in zip(L, H, y)]
     cases += [{"lm": lm.tolist(), "h": "Right"} for lm in T]
-    out = run_recognizer(cases)
+    # Held-out rows are in recording order, so the first ones per letter are
+    # what a user would record in Teach Your Hand before signing the rest.
+    teach = [int(i) for label in np.unique(y) for i in np.flatnonzero(y == label)[:TEACH_PER_LETTER]]
+    out = run_recognizer(cases, teach)
     # The desktop app (main.py) fuses the same way in Python; measure it too.
     desktop = EnsembleGestureRecognizer()
     for mode, py_mode in (("all", MODE_ALL), ("letters", MODE_SPELL)):
@@ -111,13 +141,19 @@ def main() -> int:
 
     n = len(y)
     print(f"held-out photos: {n}   between-sign poses: {len(T)}\n")
-    print(f"{'mode':<15} {'correct':>8} {'wrong':>8} {'silent':>8}   between-sign captioned")
+    print(f"{'mode':<24} {'correct':>8} {'wrong':>8} {'silent':>8}   between-sign captioned")
+    untaught = np.ones(n, dtype=bool)
+    untaught[teach] = False
     for mode in out:
         got = np.array(out[mode][:n], dtype=object)
+        if mode == TAUGHT:  # score only photos the user did not record
+            got, y_mode = got[untaught], y[untaught]
+        else:
+            y_mode = y
         between = np.array(out[mode][n:], dtype=object)
         captioned = got != None  # noqa: E711 - elementwise on an object array
         print(
-            f"{mode:<15} {np.mean(got == y):>8.1%} {np.mean(captioned & (got != y)):>8.1%} "
+            f"{mode:<24} {np.mean(got == y_mode):>8.1%} {np.mean(captioned & (got != y_mode)):>8.1%} "
             f"{np.mean(~captioned):>8.1%}   {np.mean(between != None):.1%}"  # noqa: E711
         )
     return 0
