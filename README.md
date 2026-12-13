@@ -321,7 +321,7 @@ Hand Gesture Project/
     ├── asl_numbers.py       # 0–9 recognition
     ├── common_phrases.py    # 50+ word/phrase gestures
     ├── finger_geometry.py   # Hand shape analysis
-    ├── gesture_ensemble.py  # Rules + custom model voting
+    ├── gesture_ensemble.py  # Model-first fusion + voting (same order as the web)
     ├── ml_gesture_model.py  # Custom neural network
     ├── word_processor.py    # Auto-space + autocorrect
     ├── hand_tracker.py
@@ -443,6 +443,11 @@ on A, OK on F, PLEASE on C) and used to outrank a model that had read the
 letter correctly; rule letters alone are 27% accurate. A phrase whose
 handshape *is* a letter is still reachable in **Words** mode. A real open palm
 is `NO_SIGN` to the model, so HELLO still works in ALL mode.
+
+The desktop app (`src/gesture_ensemble.py`) follows the same order and is
+measured on the same cases; it scores identically. Its old order (rule phrases
+at 0.90 over the model) captioned 9.0% of photos wrong and 92.1% of
+between-sign poses.
 
 ### One handedness convention
 

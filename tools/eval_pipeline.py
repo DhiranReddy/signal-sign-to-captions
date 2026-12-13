@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-End-to-end accuracy of the shipped browser recognizer, not just the model.
+End-to-end accuracy of the shipped recognizers, not just the model.
 
 Runs the real web/src/recognizer.js (model + rules + fusion) in Node over the
 model's held-out photos and over synthetic between-sign poses, and reports
-what a user would see captioned. Use it before changing fusion order,
+what a user would see captioned. The desktop app's Python fusion
+(src/gesture_ensemble.py) is measured on the same cases. Use it before changing fusion order,
 thresholds, rules or the model.
 
     python tools/eval_pipeline.py
@@ -27,6 +28,8 @@ sys.path.insert(0, str(ROOT))
 from src.custom_dataset import DatasetError, load_landmarks  # noqa: E402
 from src.landmark_features import transition_poses  # noqa: E402
 from src.model_io import load_model  # noqa: E402
+from src.gesture_classifier import MODE_ALL, MODE_SPELL  # noqa: E402
+from src.gesture_ensemble import EnsembleGestureRecognizer  # noqa: E402
 
 WEB = ROOT / "web"
 MODES = ("all", "letters")
@@ -99,16 +102,22 @@ def main() -> int:
     cases = [{"lm": lm.tolist(), "h": h} for lm, h in zip(L, H)]
     cases += [{"lm": lm.tolist(), "h": "Right"} for lm in T]
     out = run_recognizer(cases)
+    # The desktop app (main.py) fuses the same way in Python; measure it too.
+    desktop = EnsembleGestureRecognizer()
+    for mode, py_mode in (("all", MODE_ALL), ("letters", MODE_SPELL)):
+        out[f"desktop {mode}"] = [
+            desktop._single([tuple(p) for p in c["lm"]], c["h"], py_mode)[0] for c in cases
+        ]
 
     n = len(y)
     print(f"held-out photos: {n}   between-sign poses: {len(T)}\n")
-    print(f"{'mode':<8} {'correct':>8} {'wrong':>8} {'silent':>8}   between-sign captioned")
-    for mode in MODES:
+    print(f"{'mode':<15} {'correct':>8} {'wrong':>8} {'silent':>8}   between-sign captioned")
+    for mode in out:
         got = np.array(out[mode][:n], dtype=object)
         between = np.array(out[mode][n:], dtype=object)
         captioned = got != None  # noqa: E711 - elementwise on an object array
         print(
-            f"{mode:<8} {np.mean(got == y):>8.1%} {np.mean(captioned & (got != y)):>8.1%} "
+            f"{mode:<15} {np.mean(got == y):>8.1%} {np.mean(captioned & (got != y)):>8.1%} "
             f"{np.mean(~captioned):>8.1%}   {np.mean(between != None):.1%}"  # noqa: E711
         )
     return 0

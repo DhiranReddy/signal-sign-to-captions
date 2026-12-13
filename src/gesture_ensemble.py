@@ -22,11 +22,13 @@ from src.sequence_model import SequenceGestureClassifier
 
 class EnsembleGestureRecognizer:
     """
-    Combines rule-based, temporal sequence NN, and custom ML recognizers
-    and picks the best match by confidence.
+    Motion/sequence gestures first, then a confident model, then rules for
+    labels the model never learned (phrases, digits), smoothed by majority vote.
     """
 
     SMOOTH_WINDOW = 5
+    MODEL_MIN = 0.7  # same as web/src/recognizer.js
+    RULE_CONFIDENCE = 0.62
 
     def __init__(
         self,
@@ -69,50 +71,15 @@ class EnsembleGestureRecognizer:
         )
         if dynamic is not None:
             dyn_id, dyn_conf = dynamic
-            dyn_cat = _category_for(dyn_id)
-            if (
-                mode == MODE_ALL
-                or (mode == MODE_SPELL and dyn_cat in ("letter", "number"))
-                or (mode == MODE_WORDS and dyn_cat == "phrase")
-            ):
+            if _allowed(dyn_id, mode):
                 self._history.clear()
-                return dyn_id, dyn_cat, dyn_conf
+                return dyn_id, _category_for(dyn_id), dyn_conf
 
-        candidates: list[tuple[str, float, str]] = []
-
-        rule_id, rule_cat = classify_gesture(landmarks, handedness, mode=mode)
-        ml_classes = (
-            set(map(str, self._ml._model.classes_))
-            if self._ml._model is not None
-            else set()
-        )
-        if rule_id:
-            # Phrases outrank the A-Z-only MLP outside Spelling mode unless the
-            # trained MLP explicitly learned that phrase label itself.
-            rule_conf = (
-                0.90
-                if (rule_cat == "phrase" and mode != MODE_SPELL and rule_id not in ml_classes)
-                else 0.62
-            )
-            candidates.append((rule_id, rule_conf, rule_cat))
-
-        ml_id, ml_conf = self._ml.predict(landmarks, handedness)
-        if ml_id:
-            ml_cat = _category_for(ml_id)
-            candidates.append((ml_id, ml_conf, ml_cat))
-
-        if not candidates:
+        best = self._single(landmarks, handedness, mode)
+        if best[0] is None:
             self._history.clear()
             return None, "none", 0.0
 
-        # Mode-based filtering/boost
-        for i, (gid, conf, cat) in enumerate(candidates):
-            if mode == MODE_SPELL and cat in ("letter", "number"):
-                candidates[i] = (gid, conf + 0.08, cat)
-            elif mode == MODE_WORDS and cat == "phrase":
-                candidates[i] = (gid, conf + 0.08, cat)
-
-        best = max(candidates, key=lambda c: c[1])
         self._history.append(best)
         if len(self._history) > self.SMOOTH_WINDOW:
             self._history.pop(0)
@@ -126,6 +93,30 @@ class EnsembleGestureRecognizer:
             return most_common, cat, avg_conf
 
         return best[0], best[2], best[1]
+
+    def _single(self, landmarks: list[tuple], handedness: str, mode: str) -> tuple[str | None, float, str]:
+        """One frame, no smoothing. Same order as the browser (web/src/recognizer.js):
+        a confident model first, then rules only where the model is silent about
+        a label it never learned. Measured by tools/eval_pipeline.py."""
+        ml_id, ml_conf = self._ml.predict(landmarks, handedness)
+        if ml_id and ml_conf >= self.MODEL_MIN and _allowed(ml_id, mode):
+            return ml_id, ml_conf, _category_for(ml_id)
+
+        rule_id, rule_cat = classify_gesture(landmarks, handedness, mode=mode)
+        if not rule_id or not _allowed(rule_id, mode):
+            return None, 0.0, "none"
+        model = self._ml._model
+        if model is not None and rule_id in set(map(str, model.classes_)):
+            return None, 0.0, "none"
+        return rule_id, self.RULE_CONFIDENCE, rule_cat
+
+
+def _allowed(gesture_id: str, mode: str) -> bool:
+    if mode == MODE_SPELL:
+        return _category_for(gesture_id) in ("letter", "number")
+    if mode == MODE_WORDS:
+        return _category_for(gesture_id) == "phrase"
+    return True
 
 
 def _category_for(gesture_id: str) -> str:

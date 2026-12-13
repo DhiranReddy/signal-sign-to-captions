@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.gesture_classifier import MODE_ALL, MODE_SPELL
+from src.gesture_classifier import MODE_ALL, MODE_SPELL, MODE_WORDS
 from src.gesture_ensemble import EnsembleGestureRecognizer
 from src.motion_tracker import MotionTracker
 from src.sequence_model import SequenceGestureClassifier
@@ -66,20 +66,23 @@ def test_motion_tracker_j_z_wave():
     assert hit_wave is not None and hit_wave[0] == "HELLO"
 
 
-def test_ensemble_phrase_precedence_in_mode_all():
+def test_ensemble_fusion_matches_browser_policy():
     ensemble = EnsembleGestureRecognizer()
-    # Stub ML to simulate an aggressive A-Z prediction "B" on an open-palm HELLO
+
+    # A confident model outranks rule phrases, as in web/src/recognizer.js.
     ensemble._ml.predict = lambda lm, h: ("B", 0.85)  # type: ignore[method-assign]
+    assert ensemble._single(OPEN_PALM, "Left", MODE_ALL) == ("B", 0.85, "letter")
+    # ...but a letter is not allowed in Words mode, so the HELLO rule answers.
+    assert ensemble._single(OPEN_PALM, "Left", MODE_WORDS)[0] == "HELLO"
 
-    gid, cat, _ = ensemble.recognize(OPEN_PALM, "Left", None, mode=MODE_ALL, now=1.0)
-    assert gid == "HELLO"
-    assert cat == "phrase"
+    # Model silent: rules fill in only labels the model never learned.
+    ensemble._ml.predict = lambda lm, h: (None, 0.3)  # type: ignore[method-assign]
+    assert ensemble._single(OPEN_PALM, "Left", MODE_ALL)[0] == "HELLO"
+    assert ensemble._single(OPEN_PALM, "Left", MODE_SPELL)[0] == "5"  # digits are rules-only
 
-    # In MODE_SPELL, the A-Z MLP letter should win
-    ensemble._history.clear()
-    gid_spell, cat_spell, _ = ensemble.recognize(OPEN_PALM, "Left", None, mode=MODE_SPELL, now=1.1)
-    assert gid_spell == "B"
-    assert cat_spell == "letter"
+    # An unsure model (below MODEL_MIN) is ignored; the rules answer instead.
+    ensemble._ml.predict = lambda lm, h: ("B", 0.6)  # type: ignore[method-assign]
+    assert ensemble._single(OPEN_PALM, "Left", MODE_SPELL)[0] == "5"
 
 
 def test_python_sequence_neural_network():
