@@ -421,6 +421,18 @@ Measured, not guessed (5-fold contiguous CV, same MLP):
   explicit finger-joint angles: +15 bend cosines 88.9%, +30 signed angles
   90.0% vs 89.8%, inside the fold noise and worse on P). The seed ensemble lifts it
   just over the floor (see below), but more Q photos remain the real fix.
+- **The G/Q errors are mostly not label noise.** Rows where cross-validated
+  predictions confidently disagree with the label (3.2%, mostly G↔Q, J↔I, P↔K,
+  Z↔X) were traced back to their source images (`fetch_dataset.py` now records
+  `source_index`). Nearly all are correctly labelled: the dataset is video
+  frames with rotated copies, and a G turned 90° *is* a Q. Dropping them would
+  only flatter the score.
+- **Training on the browser's landmark extractor does not help.** The dataset
+  was extracted with MediaPipe's legacy Hands API, the browser runs Tasks. On
+  the same held-out images the shipped model scores 94.6% on legacy landmarks
+  and 92.7% on Tasks landmarks, but a model retrained on Tasks landmarks of the
+  same training images scores 92.2%: Tasks is simply harder on these images,
+  and the landmark augmentation already covers the shift.
   `tools/diagnose_model.py` judges letters on cross-validated F1 and flags it
   (a CI warning annotation; only a collapsed or sub-70% model fails the run)
   until more Q samples are recorded.

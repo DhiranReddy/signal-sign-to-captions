@@ -160,7 +160,10 @@ def main() -> int:
                 points = [list(p) for p in found[0]["landmarks"]]
                 handle.write(
                     json.dumps(
-                        {"label": label, "handedness": handedness, "landmarks": points}
+                        # source_index points back at the image, so a suspect row
+                        # can be looked at (tools/label_issues.py).
+                        {"label": label, "handedness": handedness, "landmarks": points,
+                         "source_index": i}
                     )
                     + "\n"
                 )
