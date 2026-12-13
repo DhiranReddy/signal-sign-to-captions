@@ -21,7 +21,7 @@ from src.landmark_features import (
     landmarks_to_features_batch,
     transition_poses,
 )
-from src.model_io import ModelError, dataset_fingerprint, load_model, save_model
+from src.model_io import MLPEnsemble, ModelError, dataset_fingerprint, load_model, save_model
 
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "gesture_mlp.json"
 
@@ -198,6 +198,7 @@ def train_and_save(
     backend: str = "sklearn",
     compare_baselines: bool = True,
     cv_folds: int = 5,
+    ensemble_size: int = 3,
 ) -> tuple[Path, dict[str, Any]]:
     """
     Train, evaluate against baselines, and persist the split that was used.
@@ -221,7 +222,7 @@ def train_and_save(
     labels_list = real_labels + ([REJECT_LABEL] if reject_ratio > 0 else [])
     X_real = landmarks_to_features_batch(L, H)
 
-    def fit(train_idx: np.ndarray, seed: int):
+    def fit_one(train_idx: np.ndarray, seed: int):
         rng = np.random.default_rng(seed)
         X_fit, y_fit = _training_rows(
             L[train_idx], H[train_idx], y_enc[train_idx],
@@ -229,6 +230,15 @@ def train_and_save(
             reject_id=reject_id, rng=rng,
         )
         return _build_classifier(seed, backend).fit(X_fit, y_fit), X_fit, y_fit
+
+    def fit(train_idx: np.ndarray, seed: int):
+        """ensemble_size members, each with its own seed and augmentation draw."""
+        fitted = Parallel(n_jobs=-1)(
+            delayed(fit_one)(train_idx, seed + 1000 * k) for k in range(ensemble_size)
+        )
+        members = [m for m, _, _ in fitted]
+        _, X_fit, y_fit = fitted[0]
+        return (members[0] if ensemble_size == 1 else MLPEnsemble(members)), X_fit, y_fit
 
     train_idx, test_idx = contiguous_split(y_enc, test_size)
     y_test = y_enc[test_idx]
@@ -273,14 +283,18 @@ def train_and_save(
     cv_mean = cv_std = None
     cv_report = None
     if cv_folds > 1 and len(y_enc) >= cv_folds * len(real_labels):
-        def score(fold: int, tr: np.ndarray, te: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-            model = fit(tr, random_state + fold)[0]
-            return te, full_probs(model, X_real[te]).argmax(1)
-
-        folds = StratifiedKFold(cv_folds).split(X_real, y_enc)
-        results = Parallel(n_jobs=-1)(
-            delayed(score)(i, tr, te) for i, (tr, te) in enumerate(folds)
+        folds = list(StratifiedKFold(cv_folds).split(X_real, y_enc))
+        # Every (fold, member) fit in one parallel batch.
+        fitted = Parallel(n_jobs=-1)(
+            delayed(fit_one)(tr, random_state + i + 1000 * k)
+            for i, (tr, _) in enumerate(folds)
+            for k in range(ensemble_size)
         )
+        results = []
+        for i, (_, te) in enumerate(folds):
+            members = [m for m, _, _ in fitted[i * ensemble_size : (i + 1) * ensemble_size]]
+            probs_te = np.mean([full_probs(m, X_real[te]) for m in members], axis=0)
+            results.append((te, probs_te.argmax(1)))
         scores = np.array([np.mean(pred == y_enc[te]) for te, pred in results])
         cv_mean, cv_std = float(scores.mean()), float(scores.std())
         oof = np.empty_like(y_enc)
@@ -316,6 +330,7 @@ def train_and_save(
         "split_method": "contiguous tail per label",
         "random_state": int(random_state),
         "augment_copies": int(augment_copies),
+        "ensemble_size": int(ensemble_size),
         "reject_label": REJECT_LABEL if reject_ratio > 0 else None,
         "reject_ratio": float(reject_ratio),
         "train_samples": int(len(train_idx)),
@@ -346,7 +361,7 @@ def train_and_save(
         "cv_classification_report": cv_report,
     }
 
-    save_model(path, getattr(clf, "dense_", clf), labels_list, metadata)
+    save_model(path, clf, labels_list, metadata)
     return path, metadata
 
 

@@ -7,7 +7,7 @@
  * disagreeing recognizers in the browser buys inconsistency, not accuracy.
  */
 
-import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=31";
+import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=32";
 
 const MIN_CONFIDENCE = 0.56;
 /** Trained "between two signs" class (src/ml_gesture_model.py REJECT_LABEL). */
@@ -68,11 +68,15 @@ export class GestureClassifier {
       );
     }
     this.labels = spec.labels;
-    this.layers = spec.layers;
-    // Inputs are standardised before the first layer when the trainer fitted a
-    // StandardScaler. Skipping this would silently wreck every prediction.
-    this.mean = spec.standardizer ? Float64Array.from(spec.standardizer.mean) : null;
-    this.scale = spec.standardizer ? Float64Array.from(spec.standardizer.scale) : null;
+    // A seed ensemble stores several networks under "members" and their
+    // softmax outputs are averaged (src/model_io.py MLPEnsemble). Inputs are
+    // standardised per member when the trainer fitted a StandardScaler;
+    // skipping this would silently wreck every prediction.
+    this.members = (spec.members ?? [spec]).map((m) => ({
+      layers: m.layers,
+      mean: m.standardizer ? Float64Array.from(m.standardizer.mean) : null,
+      scale: m.standardizer ? Float64Array.from(m.standardizer.scale) : null,
+    }));
     this.metadata = spec.source_metadata || {};
     this.history = [];
     // Registering the exported phrase table keeps display text identical to the
@@ -115,19 +119,23 @@ export class GestureClassifier {
 
   /** Raw single-frame prediction with no smoothing. */
   predict(landmarks, handedness, width, height) {
-    let activations = landmarksToFeatures(landmarks, handedness, width, height);
-    if (this.mean) {
-      const standardised = new Float64Array(activations.length);
-      for (let i = 0; i < activations.length; i += 1) {
-        standardised[i] = (activations[i] - this.mean[i]) / this.scale[i];
+    const features = landmarksToFeatures(landmarks, handedness, width, height);
+    const probs = new Float64Array(this.labels.length);
+    for (const { layers, mean, scale } of this.members) {
+      let activations = features;
+      if (mean) {
+        activations = new Float64Array(features.length);
+        for (let i = 0; i < features.length; i += 1) {
+          activations[i] = (features[i] - mean[i]) / scale[i];
+        }
       }
-      activations = standardised;
+      for (let i = 0; i < layers.length; i += 1) {
+        activations = dense(activations, layers[i]);
+        if (i < layers.length - 1) relu(activations);
+      }
+      const p = softmax(activations);
+      for (let i = 0; i < probs.length; i += 1) probs[i] += p[i] / this.members.length;
     }
-    for (let i = 0; i < this.layers.length; i += 1) {
-      activations = dense(activations, this.layers[i]);
-      if (i < this.layers.length - 1) relu(activations);
-    }
-    const probs = softmax(activations);
 
     let best = -1;
     let second = -1;

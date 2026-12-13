@@ -43,32 +43,15 @@ PRIORITY_WORDS = (
 def export_model(model_path: Path, out_path: Path) -> dict[str, Any]:
     """Republish the trained model for the browser, adding display names."""
     from src.gesture_classifier import ALL_LABELS
-    from src.model_io import load_model
+    from src.model_io import load_model, model_spec
 
     model, metadata = load_model(model_path)
 
     payload = {
-        "format": "dense-mlp-v2",
-        "n_features": int(model.n_features_in_),
-        "labels": [str(c) for c in model.classes_],
+        **model_spec(model, [str(c) for c in model.classes_]),
         # Whole table, not just this model's labels, so a retrained model
         # with more phrases renders correctly without re-exporting.
         "display_names": dict(ALL_LABELS),
-        "standardizer": (
-            None
-            if model.mean is None
-            else {
-                "mean": np.asarray(model.mean, dtype=np.float64).round(8).tolist(),
-                "scale": np.asarray(model.scale, dtype=np.float64).round(8).tolist(),
-            }
-        ),
-        "layers": [
-            {
-                "weights": np.asarray(w, dtype=np.float64).round(8).tolist(),
-                "bias": np.asarray(b, dtype=np.float64).round(8).tolist(),
-            }
-            for w, b in model.layers
-        ],
         "source_metadata": metadata,
     }
 
@@ -162,8 +145,10 @@ def main() -> int:
     payload = export_model(model_path, args.out_dir / "gesture_mlp.json")
     shapes = " -> ".join(
         [str(payload["n_features"])]
-        + [str(len(layer["bias"])) for layer in payload["layers"]]
+        + [str(len(layer["bias"])) for layer in payload.get("members", [payload])[0]["layers"]]
     )
+    if "members" in payload:
+        shapes += f"  x{len(payload['members'])} seeds"
     print(f"Model  : {args.out_dir / 'gesture_mlp.json'}")
     print(f"         {shapes}  ({len(payload['labels'])} labels)")
     if not payload["source_metadata"]:

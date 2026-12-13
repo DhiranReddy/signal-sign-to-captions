@@ -15,41 +15,41 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=31";
-import { SpellCorrector, WordProcessor } from "./words.js?v=31";
-import { Speaker } from "./speech.js?v=31";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=31";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=31";
-import { Recognizer } from "./recognizer.js?v=31";
-import { fromTasksHandedness } from "./features.js?v=31";
-import { SequenceClassifier } from "./sequence.js?v=31";
-import { sfx } from "./audio.js?v=31";
+} from "./classifier.js?v=32";
+import { SpellCorrector, WordProcessor } from "./words.js?v=32";
+import { Speaker } from "./speech.js?v=32";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=32";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=32";
+import { Recognizer } from "./recognizer.js?v=32";
+import { fromTasksHandedness } from "./features.js?v=32";
+import { SequenceClassifier } from "./sequence.js?v=32";
+import { sfx } from "./audio.js?v=32";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=31";
+} from "./geometry.js?v=32";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=31";
-import { coachFeedback, PracticeSession } from "./practice.js?v=31";
-import { renderHand, hasDiagram } from "./handshape.js?v=31";
-import { GestureGuideController } from "./ui-guide.js?v=31";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=31";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=31";
-import { translatePhrase, translateText } from "./translate.js?v=31";
+} from "./commands.js?v=32";
+import { coachFeedback, PracticeSession } from "./practice.js?v=32";
+import { renderHand, hasDiagram } from "./handshape.js?v=32";
+import { GestureGuideController } from "./ui-guide.js?v=32";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=32";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=32";
+import { translatePhrase, translateText } from "./translate.js?v=32";
 import {
   FrameBudgetMonitor,
   PERF_AUTO,
   formatTelemetryPill,
   formatTelemetryStatus,
-} from "./telemetry.js?v=31";
+} from "./telemetry.js?v=32";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -97,7 +97,7 @@ const HAND_CONNECTIONS = [
 ];
 
 /** Content hash of the exported models, stamped by tools/export_web_assets.py. */
-const MODEL_VERSION = "a8327dfd23";
+const MODEL_VERSION = "5a78d03ad7";
 const CHANNEL = "signal-captions";
 const HOLD_CIRCUMFERENCE = 128.8;
 const STORAGE_KEY = "signal.settings.v1";

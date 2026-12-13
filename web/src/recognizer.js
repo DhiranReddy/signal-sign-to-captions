@@ -11,7 +11,10 @@
  * poses, ALL mode:
  *   rules-first phrases + rule-letter fallback (old): 62% right, 38% wrong,
  *     92% of between-sign poses captioned
- *   this order:                                        91% right, 5% wrong, 42%
+ *   this order, one network, model threshold 0.7:      91% right, 5% wrong, 42%
+ *   this order, 3-seed ensemble, threshold 0.6:        92% right, 4.5% wrong, 41%
+ * (Averaging seeds lowers the top probability, so the ensemble's threshold is
+ * lower; it beats the single network at 0.6, 0.65 and 0.7 alike.)
  * Static phrase rules fired on a third of all letter photos (FOOD on E/M/O,
  * YES on A, OK on F, PLEASE on C) and used to outrank a model that had read
  * the letter correctly; rule letters alone are 27% accurate. Phrases that
@@ -19,9 +22,9 @@
  * palm is NO_SIGN to the model, so HELLO still comes from the rules.
  */
 
-import { landmarksToFeatures } from "./features.js?v=31";
-import { SequenceClassifier } from "./sequence.js?v=31";
-import { classifyByRules } from "./rules.js?v=31";
+import { landmarksToFeatures } from "./features.js?v=32";
+import { SequenceClassifier } from "./sequence.js?v=32";
+import { classifyByRules } from "./rules.js?v=32";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;
@@ -31,7 +34,7 @@ const RULE_CONFIDENCE = 0.9;
 /** Personal samples must clear this before they override the rules. */
 const PERSONAL_MIN = 0.6;
 /** The model must be clearly confident before it speaks. */
-const MODEL_MIN = 0.7;
+const MODEL_MIN = 0.6;
 
 function categoryFor(label) {
   if (!label) return "none";

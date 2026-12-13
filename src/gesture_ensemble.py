@@ -27,7 +27,7 @@ class EnsembleGestureRecognizer:
     """
 
     SMOOTH_WINDOW = 5
-    MODEL_MIN = 0.7  # same as web/src/recognizer.js
+    MODEL_MIN = 0.6  # same as web/src/recognizer.js
     RULE_CONFIDENCE = 0.62
 
     def __init__(

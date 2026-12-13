@@ -12,14 +12,14 @@ Real-time client-side assistive communication for **Zoom**, **Google Meet**, **M
 |---|---|---|
 | **Live URL / For** | **[signal-captions.vercel.app](https://signal-captions.vercel.app)** (zero install) | Capturing datasets, training neural models, parity & diagnostics |
 | **Inference** | In-browser MediaPipe WASM + exported JSON MLPs | Python + MediaPipe + OpenCV + scikit-learn |
-| **Models** | Static 52-feature MLP (A–Z + NO_SIGN, `89.8%` 5-fold CV) + Temporal Sequence NN | Exports pure JSON weights cleanly shared across Python & JS |
+| **Models** | Static 52-feature MLP, 3-seed ensemble (A–Z + NO_SIGN, `90.9%` 5-fold CV) + Temporal Sequence NN | Exports pure JSON weights cleanly shared across Python & JS |
 | **Camera privacy** | Runs strictly on-device (`BroadcastChannel` + WebGPU/WASM) | Local only |
 
 The web app is the shippable product; the Python toolchain trains, audits, and exports the JSON neural weights while verifying bit-level parity with JavaScript.
 
 ### Web app features
 
-- **Hybrid neural + geometric engine**: fuses a 52-feature static MLP (`A–Z`, **89.8%** under session-held-out cross-validation, with a trained `NO_SIGN` class so between-sign poses stay silent), a 128-feature temporal **Sequence Neural Network** (single-hand motion `J`, `Z`, `HELLO` + two-hand `STOP`, `MORE`, `GOODBYE`), and parity-verified geometric rules
+- **Hybrid neural + geometric engine**: fuses a 52-feature static MLP ensemble (`A–Z`, **90.9%** under session-held-out cross-validation, with a trained `NO_SIGN` class so between-sign poses stay silent), a 128-feature temporal **Sequence Neural Network** (single-hand motion `J`, `Z`, `HELLO` + two-hand `STOP`, `MORE`, `GOODBYE`), and parity-verified geometric rules
 - **Teach Your Hand (in-browser personalization)**: record custom poses or motion clips right in the browser, export/import unified `gesture_landmarks.jsonl` and `gesture_sequences.jsonl` datasets, and offline-retrain with `train_sequence_model.py`
 - **Hands-free studio commands & Coach Mode**: two-hand open-palm modifier commands (`Backspace`, `Space`, `Read Aloud`, `Clear`) plus live finger-by-finger coaching with streak & weakest-sign practice tracking
 - **Resilient speech & translation**: deduplicated Web Speech queue with rate/pitch/voice controls and on-device multi-language phrase translation (`EN`, `ES`, `FR`, `DE`, `HI`, `JA`) alongside **Caller Mic** dialogue logging
@@ -375,22 +375,30 @@ contiguous folds, which is what a new session or a new camera actually sees.
 
 | | value |
 |---|---:|
-| **5-fold contiguous CV** (quote this one) | **89.8% ± 2.6%** |
-| held-out block (1,682 samples) | 93.0% |
-| live output after the confidence gate: correct / wrong / held back | 92.5% / 4.5% / 3.0% |
-| between-sign poses captioned as a letter | **26.5%** (was ~92%) |
+| **5-fold contiguous CV** (quote this one) | **90.9% ± 2.4%** |
+| held-out block (1,682 samples) | 93.9% |
+| live output after the confidence gate: correct / wrong / held back | 92.6% / 3.4% / 4.0% |
+| between-sign poses captioned as a letter | **21.1%** (was ~92%) |
 
 Baselines trained on the same rows, scored on the same block:
 
 | model | held-out accuracy |
 |---|---:|
+| **this MLP ensemble** | **93.9%** |
 | SVC (rbf) | 93.7% |
-| **this MLP** | **93.0%** |
+| one MLP (before the ensemble) | 93.0% |
 | k-NN (k=1) | 90.4% |
 | RandomForest | 90.0% |
 
-The SVC edges it on this split, inside the ±2.6 point fold-to-fold spread. It is not
-shipped because the browser runs dense networks only.
+A single MLP lost to the SVC here; the browser runs dense networks only, so
+the fix was a better network rather than a different model family.
+
+**Seed ensemble.** Three MLPs trained from different seeds (each with its own
+augmentation draw) and averaged. Under 5-fold contiguous CV it beat one
+network in every fold (+0.4 to +1.4 points; 89.8% → 90.9%; Q F1 0.69 → 0.73),
+and confident (≥ 0.7) wrong predictions fell from 7.3% to 4.8% of photos.
+Five seeds added only 0.3 more for 5/3 the download. Train with
+`--ensemble-size 1` for a single network.
 
 Measured, not guessed (5-fold contiguous CV, same MLP):
 
@@ -399,7 +407,8 @@ Measured, not guessed (5-fold contiguous CV, same MLP):
 | old 73 features (x, y, z) | 90.9% | 87.9% | 90.5% |
 | 52 features (z dropped) | 91.3% | 91.3% | 90.8% |
 | 52 + landmark augmentation | **92.3%** | **92.3%** | **92.1%** |
-| ↳ + `NO_SIGN` class (shipped) | 89.8% | — | — |
+| ↳ + `NO_SIGN` class | 89.8% | — | — |
+| ↳ × 3-seed ensemble (shipped) | 90.9% | — | — |
 
 - **z is dropped.** Capture stores x/y in pixels but z in MediaPipe's
   normalized units, so z/palm changes with camera resolution and the
@@ -410,7 +419,8 @@ Measured, not guessed (5-fold contiguous CV, same MLP):
   (250 vs ~330) and is G pointed down; cross-validated F1 sits at ~0.70 under
   every variant tried (rotation range, blend range, class balancing, PyTorch,
   explicit finger-joint angles: +15 bend cosines 88.9%, +30 signed angles
-  90.0% vs 89.8%, inside the fold noise and worse on P).
+  90.0% vs 89.8%, inside the fold noise and worse on P). The seed ensemble lifts it
+  just over the floor (see below), but more Q photos remain the real fix.
   `tools/diagnose_model.py` judges letters on cross-validated F1 and flags it
   (a CI warning annotation; only a collapsed or sub-70% model fails the run)
   until more Q samples are recorded.
@@ -430,7 +440,7 @@ Measured, not guessed (5-fold contiguous CV, same MLP):
 ### How the browser combines model and rules
 
 `web/src/recognizer.js` asks, in order: your own calibration samples, then the
-model when it is confident (≥ 0.7), then the geometric rules for what the model
+model when it is confident (≥ 0.6), then the geometric rules for what the model
 cannot say (phrases and digits). Rule letters are used only with the model off.
 `python tools/eval_pipeline.py` runs the real recognizer in Node over the
 held-out photos and synthetic between-sign poses:
@@ -438,13 +448,18 @@ held-out photos and synthetic between-sign poses:
 | ALL mode | correct | wrong | between-sign captioned |
 |---|---:|---:|---:|
 | old order (rule phrases first, rule-letter fallback) | 62.2% | 37.6% | 91.9% |
-| **current order** | **90.7%** | **5.4%** | **42.1%** |
+| current order, one network (threshold 0.7) | 90.7% | 5.4% | 42.1% |
+| **current order, 3-seed ensemble (threshold 0.6)** | **92.2%** | **4.5%** | **41.1%** |
 
 Static phrase rules fired on a third of all letter photos (FOOD on E/M/O, YES
 on A, OK on F, PLEASE on C) and used to outrank a model that had read the
 letter correctly; rule letters alone are 27% accurate. A phrase whose
 handshape *is* a letter is still reachable in **Words** mode. A real open palm
 is `NO_SIGN` to the model, so HELLO still works in ALL mode.
+
+Averaging seeds lowers the top probability, so the ensemble uses a lower
+threshold. It beats the single network at 0.6, 0.65 and 0.7 alike; 0.6 is
+the point that is better on all three columns at once.
 
 The desktop app (`src/gesture_ensemble.py`) follows the same order and is
 measured on the same cases; it scores identically. Its old order (rule phrases

@@ -81,7 +81,7 @@ def test_ensemble_fusion_matches_browser_policy():
     assert ensemble._single(OPEN_PALM, "Left", MODE_SPELL)[0] == "5"  # digits are rules-only
 
     # An unsure model (below MODEL_MIN) is ignored; the rules answer instead.
-    ensemble._ml.predict = lambda lm, h: ("B", 0.6)  # type: ignore[method-assign]
+    ensemble._ml.predict = lambda lm, h: ("B", 0.55)  # type: ignore[method-assign]
     assert ensemble._single(OPEN_PALM, "Left", MODE_SPELL)[0] == "5"
 
 

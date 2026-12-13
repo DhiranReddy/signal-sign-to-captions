@@ -75,6 +75,12 @@ def parse_args() -> argparse.Namespace:
         help="Synthetic NO_SIGN 'between signs' rows, as a share of training rows; 0 disables",
     )
     parser.add_argument(
+        "--ensemble-size",
+        type=int,
+        default=3,
+        help="Networks trained from different seeds and averaged (1 = a single network)",
+    )
+    parser.add_argument(
         "--backend",
         choices=["sklearn", "torch"],
         default="sklearn",
@@ -138,6 +144,7 @@ def main() -> None:
             random_state=args.random_state,
             augment_copies=args.augment_copies,
             reject_ratio=args.reject_ratio,
+            ensemble_size=args.ensemble_size,
             backend=args.backend,
         )
     except DatasetError as exc:
