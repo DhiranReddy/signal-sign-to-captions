@@ -408,7 +408,9 @@ Measured, not guessed (5-fold contiguous CV, same MLP):
   monocular depth carries little signal for these hand shapes.
 - **Q is the weak letter, and data is the fix.** It has the fewest samples
   (250 vs ~330) and is G pointed down; cross-validated F1 sits at ~0.70 under
-  every variant tried (rotation range, blend range, class balancing, PyTorch).
+  every variant tried (rotation range, blend range, class balancing, PyTorch,
+  explicit finger-joint angles: +15 bend cosines 88.9%, +30 signed angles
+  90.0% vs 89.8%, inside the fold noise and worse on P).
   `tools/diagnose_model.py` judges letters on cross-validated F1 and flags it
   (a CI warning annotation; only a collapsed or sub-70% model fails the run)
   until more Q samples are recorded.
