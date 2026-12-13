@@ -15,41 +15,41 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=30";
-import { SpellCorrector, WordProcessor } from "./words.js?v=30";
-import { Speaker } from "./speech.js?v=30";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=30";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=30";
-import { Recognizer } from "./recognizer.js?v=30";
-import { fromTasksHandedness } from "./features.js?v=30";
-import { SequenceClassifier } from "./sequence.js?v=30";
-import { sfx } from "./audio.js?v=30";
+} from "./classifier.js?v=31";
+import { SpellCorrector, WordProcessor } from "./words.js?v=31";
+import { Speaker } from "./speech.js?v=31";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=31";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=31";
+import { Recognizer } from "./recognizer.js?v=31";
+import { fromTasksHandedness } from "./features.js?v=31";
+import { SequenceClassifier } from "./sequence.js?v=31";
+import { sfx } from "./audio.js?v=31";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=30";
+} from "./geometry.js?v=31";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=30";
-import { coachFeedback, PracticeSession } from "./practice.js?v=30";
-import { renderHand, hasDiagram } from "./handshape.js?v=30";
-import { GestureGuideController } from "./ui-guide.js?v=30";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=30";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=30";
-import { translatePhrase, translateText } from "./translate.js?v=30";
+} from "./commands.js?v=31";
+import { coachFeedback, PracticeSession } from "./practice.js?v=31";
+import { renderHand, hasDiagram } from "./handshape.js?v=31";
+import { GestureGuideController } from "./ui-guide.js?v=31";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=31";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=31";
+import { translatePhrase, translateText } from "./translate.js?v=31";
 import {
   FrameBudgetMonitor,
   PERF_AUTO,
   formatTelemetryPill,
   formatTelemetryStatus,
-} from "./telemetry.js?v=30";
+} from "./telemetry.js?v=31";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -124,7 +124,7 @@ const dom = Object.fromEntries(
     "hold", "hold-fill", "hold-text",
     "caption", "suggestions", "caption-sub", "correction", "mic-btn", "speak-all-btn", "pip-btn",
     "history", "download-btn", "export-format", "session-stats",
-    "mode-hint", "model-toggle", "hold-range", "hold-out", "pause-range", "pause-out",
+    "mode-hint", "model-toggle", "model-accuracy", "hold-range", "hold-out", "pause-range", "pause-out",
     "lang-select", "speak-toggle", "voice-fields", "voice-select", "rate-range", "rate-out",
     "voice-test-btn", "pitch-range", "pitch-out",
     "voice-hint",
@@ -309,6 +309,9 @@ async function loadAssets() {
 
   sequence.customRecorder = state.sequences;
   state.classifier = classifier;
+  // Quote the model's own cross-validated score, so the page cannot go stale.
+  const cv = classifier.metadata.cv_accuracy_mean;
+  if (cv) dom.modelAccuracy.textContent = `${Math.round(cv * 100)}%`;
   state.recognizer = new Recognizer({
     classifier,
     calibration: state.calibration,
