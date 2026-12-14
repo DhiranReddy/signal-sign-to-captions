@@ -23,7 +23,7 @@ import {
   pointingHorizontal,
   thumbBetweenIndexMiddle,
   WRIST,
-} from "./geometry.js?v=36";
+} from "./geometry.js?v=37";
 
 /** @returns {string|null} A-Z */
 export function classifyLetter(lm, handedness) {

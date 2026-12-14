@@ -40,7 +40,9 @@ class WordProcessor:
         return self.transcript
 
     def set_preview(self, text: str) -> None:
+        """A sign is in view (held, not yet typed): the auto-space pause starts over."""
         self.preview = text
+        self.pause_frames = 0
 
     def clear_preview(self) -> None:
         self.preview = ""

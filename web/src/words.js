@@ -219,8 +219,10 @@ export class WordProcessor {
     return this.corrector.suggest(this.buffer, 4, prevWord);
   }
 
+  /** A sign is in view (held, not yet typed): the auto-space pause starts over. */
   setPreview(text) {
     this.preview = text || "";
+    this.idleSince = null;
   }
 
   clearPreview() {

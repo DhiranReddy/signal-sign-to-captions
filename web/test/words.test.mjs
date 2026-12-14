@@ -157,3 +157,12 @@ test("WordProcessor provides context-aware next-word bigram suggestions", () => 
   wp.addPunctuation(".");
   assert.deepEqual(wp.suggestions, []);
 });
+
+test("WordProcessor: a sign in view restarts the pause, so slow signing isn't split", () => {
+  const wp = new WordProcessor(null, { pauseMs: 200, smartCase: false });
+  wp.addGesture("C", "letter");
+  wp.onIdle(0);            // between signs
+  wp.setPreview("A");      // next letter held for a long time, not yet typed
+  assert.equal(wp.onIdle(300), false);  // a fresh between-sign gap, not 300 ms of idle
+  assert.equal(wp.buffer, "C");
+});

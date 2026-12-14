@@ -81,6 +81,7 @@ for (const cfg of configs) {
         if (typist.onIdle(t)) g.lastCommitted = "";
         return;
       }
+      typist.setPreview(res.label);
       if (holdUpdate(g, res.label, t, cfg.holdMs).commit) {
         const text = res.category === "phrase" ? res.label.toLowerCase().replace(/_/g, " ") : res.label;
         typist.addGesture(text, res.category);

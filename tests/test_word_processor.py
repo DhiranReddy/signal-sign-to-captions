@@ -143,3 +143,12 @@ def test_smart_case_and_punctuation():
     spell(wp, "I")
     wp.force_flush()
     assert wp.transcript == "Help! Yes. I"
+
+
+def test_sign_in_view_restarts_pause(words):
+    spell(words, "C")
+    for _ in range(WordProcessor.PAUSE_FRAMES - 1):
+        words.on_idle_frame()
+    words.set_preview("A")  # next letter held, not yet typed
+    assert words.on_idle_frame() is False
+    assert words.buffer == "C"

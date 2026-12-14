@@ -16,42 +16,42 @@ import {
   MODE_WORDS,
   MODE_LETTERS,
   MODE_NUMBERS,
-} from "./classifier.js?v=36";
-import { SpellCorrector, WordProcessor } from "./words.js?v=36";
-import { COOLDOWN_MS, holdNeutral, holdUpdate, markCommitted } from "./commit.js?v=36";
-import { Speaker } from "./speech.js?v=36";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=36";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=36";
-import { Recognizer } from "./recognizer.js?v=36";
-import { fromTasksHandedness } from "./features.js?v=36";
-import { SequenceClassifier } from "./sequence.js?v=36";
-import { sfx } from "./audio.js?v=36";
+} from "./classifier.js?v=37";
+import { SpellCorrector, WordProcessor } from "./words.js?v=37";
+import { COOLDOWN_MS, holdNeutral, holdUpdate, markCommitted } from "./commit.js?v=37";
+import { Speaker } from "./speech.js?v=37";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=37";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=37";
+import { Recognizer } from "./recognizer.js?v=37";
+import { fromTasksHandedness } from "./features.js?v=37";
+import { SequenceClassifier } from "./sequence.js?v=37";
+import { sfx } from "./audio.js?v=37";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=36";
+} from "./geometry.js?v=37";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=36";
-import { coachFeedback, PracticeSession } from "./practice.js?v=36";
-import { renderHand, hasDiagram } from "./handshape.js?v=36";
-import { GestureGuideController } from "./ui-guide.js?v=36";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=36";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=36";
-import { translatePhrase, translateText } from "./translate.js?v=36";
+} from "./commands.js?v=37";
+import { coachFeedback, PracticeSession } from "./practice.js?v=37";
+import { renderHand, hasDiagram } from "./handshape.js?v=37";
+import { GestureGuideController } from "./ui-guide.js?v=37";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=37";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=37";
+import { translatePhrase, translateText } from "./translate.js?v=37";
 import {
   FrameBudgetMonitor,
   PERF_AUTO,
   formatTelemetryPill,
   formatTelemetryStatus,
-} from "./telemetry.js?v=36";
+} from "./telemetry.js?v=37";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;

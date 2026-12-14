@@ -504,6 +504,21 @@ is not confident about a different label or about "between signs":
 | taught, old rule | 84.3% | 13.3% | 50.6% |
 | **taught, gated** | **93.2%** | **4.3%** | **42.7%** |
 
+**Whole words.** `python tools/eval_spelling.py` replays 150 words at 30 fps
+through the shipped recognizer, hold-to-commit and autocorrect (each letter a
+held-out photo with tracking jitter, 200 ms blends between letters). It found
+that the auto-space pause kept counting while the next letter was being held,
+so a between-sign frame early in a word could split it later on. Resetting the
+pause whenever a sign is in view:
+
+| letters mode, 330 ms hold, 600 ms per letter | character error | words exactly right |
+|---|---:|---:|
+| before (autocorrect on) | 12.9% | 74.7% |
+| **after (autocorrect on)** | **6.5%** | **80.7%** |
+
+A 250 ms hold scores slightly better in the simulator (5.9%, 82.7%), but blended
+transitions are kinder than real hand movement, so the default stays 330 ms.
+
 The displayed confidence is honest: on the held-out photos the ensemble's
 expected calibration error is 2.1% (said 99% → right 97.5%), so no
 temperature scaling is applied.
