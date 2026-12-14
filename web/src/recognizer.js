@@ -25,9 +25,9 @@
  * palm is NO_SIGN to the model, so HELLO still comes from the rules.
  */
 
-import { landmarksToFeatures } from "./features.js?v=35";
-import { SequenceClassifier } from "./sequence.js?v=35";
-import { classifyByRules } from "./rules.js?v=35";
+import { landmarksToFeatures } from "./features.js?v=36";
+import { SequenceClassifier } from "./sequence.js?v=36";
+import { classifyByRules } from "./rules.js?v=36";
 
 const SMOOTH_WINDOW = 5;
 const MIN_VOTES = 3;
@@ -79,6 +79,7 @@ export class Recognizer {
     if (!label) return false;
     if (this.mode === "words") return label.length > 1;
     if (this.mode === "letters") return label.length === 1;
+    if (this.mode === "numbers") return /^[0-9]$/.test(label);
     return true;
   }
 

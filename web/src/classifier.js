@@ -7,7 +7,7 @@
  * disagreeing recognizers in the browser buys inconsistency, not accuracy.
  */
 
-import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=35";
+import { landmarksToFeatures, FEATURE_LENGTH } from "./features.js?v=36";
 
 const MIN_CONFIDENCE = 0.56;
 /** Trained "between two signs" class (src/ml_gesture_model.py REJECT_LABEL). */
@@ -19,6 +19,7 @@ const MIN_VOTES = 3;
 export const MODE_ALL = "all";
 export const MODE_WORDS = "words";
 export const MODE_LETTERS = "letters";
+export const MODE_NUMBERS = "numbers";
 
 function relu(v) {
   for (let i = 0; i < v.length; i += 1) {
@@ -105,6 +106,7 @@ export class GestureClassifier {
       if (label === REJECT_LABEL) return true;
       if (mode === MODE_WORDS) return label.length > 1;
       if (mode === MODE_LETTERS) return label.length === 1;
+      if (mode === MODE_NUMBERS) return /^[0-9]$/.test(label);
       return true;
     });
     this.reset();

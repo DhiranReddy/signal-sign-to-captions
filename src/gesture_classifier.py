@@ -10,6 +10,7 @@ from src.common_phrases import PHRASE_LABELS, classify_phrase
 MODE_WORDS = "words"      # Common phrases for fast conversation
 MODE_SPELL = "spell"      # A-Z and 0-9 fingerspelling
 MODE_ALL = "all"          # Try everything; prefer most specific match
+MODE_NUMBERS = "numbers"  # 0-9 only, so 0/2/4/9 are not read as O/V/B/F
 
 
 LETTER_LABELS: dict[str, str] = {chr(c): chr(c) for c in range(ord("A"), ord("Z") + 1)}
@@ -30,6 +31,9 @@ def classify_gesture(
     phrase = classify_phrase(landmarks, handedness)
     number = classify_number(landmarks, handedness)
     letter = classify_letter(landmarks, handedness)
+
+    if mode == MODE_NUMBERS:
+        return (number, "number") if number else (None, "none")
 
     if mode == MODE_WORDS:
         if phrase:

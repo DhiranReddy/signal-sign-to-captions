@@ -15,42 +15,43 @@ import {
   MODE_ALL,
   MODE_WORDS,
   MODE_LETTERS,
-} from "./classifier.js?v=35";
-import { SpellCorrector, WordProcessor } from "./words.js?v=35";
-import { COOLDOWN_MS, holdNeutral, holdUpdate, markCommitted } from "./commit.js?v=35";
-import { Speaker } from "./speech.js?v=35";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=35";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=35";
-import { Recognizer } from "./recognizer.js?v=35";
-import { fromTasksHandedness } from "./features.js?v=35";
-import { SequenceClassifier } from "./sequence.js?v=35";
-import { sfx } from "./audio.js?v=35";
+  MODE_NUMBERS,
+} from "./classifier.js?v=36";
+import { SpellCorrector, WordProcessor } from "./words.js?v=36";
+import { COOLDOWN_MS, holdNeutral, holdUpdate, markCommitted } from "./commit.js?v=36";
+import { Speaker } from "./speech.js?v=36";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=36";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=36";
+import { Recognizer } from "./recognizer.js?v=36";
+import { fromTasksHandedness } from "./features.js?v=36";
+import { SequenceClassifier } from "./sequence.js?v=36";
+import { sfx } from "./audio.js?v=36";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=35";
+} from "./geometry.js?v=36";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=35";
-import { coachFeedback, PracticeSession } from "./practice.js?v=35";
-import { renderHand, hasDiagram } from "./handshape.js?v=35";
-import { GestureGuideController } from "./ui-guide.js?v=35";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=35";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=35";
-import { translatePhrase, translateText } from "./translate.js?v=35";
+} from "./commands.js?v=36";
+import { coachFeedback, PracticeSession } from "./practice.js?v=36";
+import { renderHand, hasDiagram } from "./handshape.js?v=36";
+import { GestureGuideController } from "./ui-guide.js?v=36";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=36";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=36";
+import { translatePhrase, translateText } from "./translate.js?v=36";
 import {
   FrameBudgetMonitor,
   PERF_AUTO,
   formatTelemetryPill,
   formatTelemetryStatus,
-} from "./telemetry.js?v=35";
+} from "./telemetry.js?v=36";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -106,14 +107,16 @@ const STORAGE_KEY = "signal.settings.v1";
 const MODE_HINTS = {
   [MODE_ALL]: "Everything at once. Switch to Letters when fingerspelling a name.",
   [MODE_WORDS]: "Only whole words and phrases — fastest for conversation.",
-  [MODE_LETTERS]: "Only A–Z and 0–9. Best accuracy for spelling out names.",
+  [MODE_LETTERS]: "A–Z fingerspelling. Digits shaped like letters (0, 2, 4, 9) read as O, V, B, F here.",
+  [MODE_NUMBERS]: "Only 0–9, so 0, 2, 4 and 9 are not read as O, V, B and F.",
 };
 const MODE_PILLS = {
   [MODE_ALL]: "All gestures",
   [MODE_WORDS]: "Words only",
   [MODE_LETTERS]: "Letters only",
+  [MODE_NUMBERS]: "Numbers only",
 };
-const MODE_ORDER = [MODE_ALL, MODE_WORDS, MODE_LETTERS];
+const MODE_ORDER = [MODE_ALL, MODE_WORDS, MODE_LETTERS, MODE_NUMBERS];
 
 const el = (id) => document.getElementById(id);
 const dom = Object.fromEntries(

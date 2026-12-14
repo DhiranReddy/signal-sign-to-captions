@@ -9,6 +9,7 @@ import numpy as np
 from src.gesture_classifier import (
     ALL_LABELS,
     MODE_ALL,
+    MODE_NUMBERS,
     MODE_SPELL,
     MODE_WORDS,
     classify_gesture,
@@ -116,6 +117,8 @@ def _allowed(gesture_id: str, mode: str) -> bool:
         return _category_for(gesture_id) in ("letter", "number")
     if mode == MODE_WORDS:
         return _category_for(gesture_id) == "phrase"
+    if mode == MODE_NUMBERS:
+        return _category_for(gesture_id) == "number"
     return True
 
 

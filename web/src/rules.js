@@ -23,7 +23,7 @@ import {
   pointingHorizontal,
   thumbBetweenIndexMiddle,
   WRIST,
-} from "./geometry.js?v=35";
+} from "./geometry.js?v=36";
 
 /** @returns {string|null} A-Z */
 export function classifyLetter(lm, handedness) {
@@ -150,41 +150,34 @@ export function classifyLetter(lm, handedness) {
   return null;
 }
 
-/** @returns {string|null} 0-9 */
+/**
+ * @returns {string|null} 0-9, by the standard ASL handshapes.
+ * 6-9 touch the thumb to one fingertip with the other three fingers up
+ * (6 pinky, 7 ring, 8 middle, 9 index). 0, 2, 4 and 9 share their handshape
+ * with O, V, B and F, so they are only reachable in Numbers mode.
+ * Mirrors classify_number in src/asl_numbers.py.
+ */
 export function classifyNumber(lm, handedness) {
   const s = fingerStates(lm, handedness);
-  const [thumb, index, middle, ring, pinky] = s;
+  const [thumb, index, middle] = s;
+  const up = s.slice(1).map((f) => f === "extended"); // index, middle, ring, pinky
   const ext = countExtended(s);
 
   if (allFingertipsTouch(lm)) return "0";
-  if (index === "extended" && ext === 1 && thumb !== "extended") return "1";
-  if (index === "extended" && middle === "extended" && ext === 2 && indexMiddleSpread(lm)) {
-    return "2";
-  }
-  if (
-    index === "extended" && middle === "extended" && ring === "extended" &&
-    pinky !== "extended" && thumb !== "extended"
-  ) return "3";
-  if (
-    index === "extended" && middle === "extended" &&
-    ring === "extended" && pinky === "extended" && thumb !== "extended"
-  ) return "4";
-  if (s.every((f) => f === "extended")) return "5";
-  if (
-    fingertipsPinch(lm, THUMB_TIP, PINKY_TIP, 0.4) &&
-    middle === "curled" && ring === "curled"
-  ) return "6";
-  if (index === "extended" && fingertipsPinch(lm, THUMB_TIP, MIDDLE_TIP, 0.35)) return "7";
-  if (middle === "extended" && fingertipsPinch(lm, THUMB_TIP, INDEX_TIP, 0.35)) return "8";
-  if (
-    fingertipsPinch(lm, THUMB_TIP, INDEX_TIP) &&
-    middle === "extended" && ring === "extended" && pinky === "extended"
-  ) return "9";
-  if (
-    thumb === "extended" && index === "extended" && middle === "extended" &&
-    ring === "curled" && pinky === "curled"
-  ) return "3";
 
+  for (const [digit, tip, finger] of [["6", PINKY_TIP, 3], ["7", RING_TIP, 2], ["8", MIDDLE_TIP, 1], ["9", INDEX_TIP, 0]]) {
+    const othersUp = up.every((u, k) => k === finger || u);
+    if (othersUp && fingertipsPinch(lm, THUMB_TIP, tip, 0.35)) return digit;
+  }
+
+  if (index === "extended" && ext === 1 && thumb !== "extended") return "1";
+  if (
+    index === "extended" && middle === "extended" && ext === 2 &&
+    thumb !== "extended" && indexMiddleSpread(lm)
+  ) return "2";
+  if (thumb === "extended" && index === "extended" && middle === "extended" && ext === 2) return "3";
+  if (ext === 4 && thumb !== "extended") return "4";
+  if (ext === 4 && thumb === "extended") return "5";
   return null;
 }
 
@@ -280,6 +273,7 @@ export function classifyPhrase(lm, handedness) {
 export const MODE_ALL = "all";
 export const MODE_WORDS = "words";
 export const MODE_LETTERS = "letters";
+export const MODE_NUMBERS = "numbers";
 
 /**
  * Phrases that outrank a letter in mixed mode. All of them, because a phrase
@@ -304,6 +298,7 @@ export function classifyByRules(lm, handedness, mode = MODE_ALL) {
   const asLetter = letter ? { label: letter, category: "letter" } : null;
   const asNumber = number ? { label: number, category: "number" } : null;
 
+  if (mode === MODE_NUMBERS) return asNumber;
   if (mode === MODE_WORDS) return asPhrase || asLetter || asNumber;
   if (mode === MODE_LETTERS) return asLetter || asNumber || asPhrase;
 

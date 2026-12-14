@@ -39,16 +39,16 @@ export const HAND_SHAPES = {
   4: "Four fingers up, thumb folded across the palm",
   5: "Open palm, all fingers spread",
   6: "Pinky touching the thumb, three fingers up",
-  7: "Ring finger touching the thumb",
-  8: "Middle finger touching the thumb",
-  9: "Index finger touching the thumb",
+  7: "Ring finger touching the thumb, other three up",
+  8: "Middle finger touching the thumb, other three up",
+  9: "Index finger touching the thumb, other three up",
 };
 
 /**
  * Word and phrase gestures, described from the shapes the rule classifier in
- * src/common_phrases.py looks for. These say how the gesture is meant to be
- * formed — useful to learn from, and the closest thing to documentation while
- * the model's original training set is missing.
+ * src/common_phrases.py looks for. Most are Signal's own static stand-ins
+ * (thumbs-up for yes), not ASL signs, and none has been measured on real
+ * photos; the guide says so.
  */
 export const PHRASE_SHAPES = {
   YES: "Thumb up, fingers closed — a thumbs-up",
@@ -70,19 +70,19 @@ export const PHRASE_SHAPES = {
 /** Why each phrase gesture is the shape it is, shown in the guide. */
 export const PHRASE_REASONS = {
   YES: "The universal thumbs-up. No letter or digit uses it, so it reads in any mode.",
-  NO: "The same hand rotated down — the opposite sign for the opposite word, and equally unambiguous.",
+  NO: "The same hand rotated down. In All mode the model can read it as T, so use Words mode.",
   HELLO: "An open hand mid-wave. Fingers spread is hello; together is please.",
   GOODBYE: "Recognized by the Temporal Sequence NN from vertical up-and-down palm nods.",
   PLEASE: "An open hand held flat and still, the way you hold it out to ask.",
-  THANK_YOU: "The ASL sign: a flat hand leaving the chin, so it points sideways.",
+  THANK_YOU: "A still frame of the ASL sign, a flat hand leaving the chin, so it points sideways.",
   HELP: "Horns — two fingers up like a distress signal. Shares a shape with C, so use Words mode if C keeps winning.",
   LOVE: "The I-L-Y sign: I, L and Y in one hand. The thumb is what separates it from Help, and nothing else claims it.",
-  OK: "The universal OK ring. It shares a shape with F and 9, so it wins only outside Letters mode.",
+  OK: "The universal OK ring. It shares a shape with F and 9; in All mode a confident F wins, so use Words mode.",
   YOU: "Pointing at the person. Sideways, so it is not confused with the number one.",
   WATER: "A W for water, with the thumb out so it is not the letter W.",
   FOOD: "Fingertips pinched as if lifting food to your mouth.",
-  STOP: "Two-hand ASL Stop: the Sequence NN tracks your dominant palm dropping onto your open base palm.",
-  MORE: "Two-hand ASL More: the Sequence NN tracks both hands converging inward to meet in the center.",
+  STOP: "Modelled on ASL Stop: the Sequence NN tracks your dominant palm dropping onto your open base palm.",
+  MORE: "Modelled on ASL More: the Sequence NN tracks both hands converging inward to meet in the center.",
 };
 
 
@@ -93,7 +93,7 @@ export const TWO_HAND_SIGNS = new Set(["STOP", "MORE"]);
 
 /** Phrase shapes a letter or digit also wants; these need Words or Letters mode. */
 export const CONFUSABLE = new Set([
-  "HELLO", "PLEASE", "YOU", "THANK_YOU", "WATER",
+  "HELLO", "PLEASE", "YOU", "THANK_YOU", "WATER", "OK", "NO",
 ]);
 
 export function shapeFor(label) {
@@ -116,6 +116,6 @@ export function groupLabels(labels) {
   return [
     { title: "Letters", items: labels.filter((l) => /^[A-Z]$/.test(l)) },
     { title: "Numbers", items: labels.filter((l) => /^[0-9]$/.test(l)) },
-    { title: "Words & phrases", items: labels.filter((l) => l.length > 1) },
+    { title: "Gesture shortcuts (not standard ASL)", items: labels.filter((l) => l.length > 1) },
   ].filter((group) => group.items.length > 0);
 }

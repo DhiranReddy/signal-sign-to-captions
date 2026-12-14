@@ -30,14 +30,14 @@ from src.constants import (
 )
 from src.custom_dataset import append_sample, canonical_label
 from src.finger_geometry import palm_size
-from src.gesture_classifier import MODE_ALL, MODE_SPELL, MODE_WORDS
+from src.gesture_classifier import MODE_ALL, MODE_NUMBERS, MODE_SPELL, MODE_WORDS
 from src.gesture_ensemble import EnsembleGestureRecognizer, result_to_text
 from src.hand_tracker import HandTracker
 from src.profile_paths import DEFAULT_PROFILE, dataset_path_for_profile, model_path_for_profile
 from src.word_processor import WordProcessor
 
-MODE_CYCLE = [MODE_ALL, MODE_WORDS, MODE_SPELL]
-MODE_NAMES = {MODE_ALL: "CUSTOM+ALL", MODE_WORDS: "CUSTOM+WORDS", MODE_SPELL: "CUSTOM+SPELL"}
+MODE_CYCLE = [MODE_ALL, MODE_WORDS, MODE_SPELL, MODE_NUMBERS]
+MODE_NAMES = {MODE_ALL: "CUSTOM+ALL", MODE_WORDS: "CUSTOM+WORDS", MODE_SPELL: "CUSTOM+SPELL", MODE_NUMBERS: "CUSTOM+NUMBERS"}
 
 
 def parse_args() -> argparse.Namespace:

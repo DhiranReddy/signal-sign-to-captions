@@ -4,7 +4,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-signal--captions.vercel.app-0e7a43?style=flat)](https://signal-captions.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Real-time client-side assistive communication for **Zoom**, **Google Meet**, **Microsoft Teams**, and **OBS**. Show ASL letters, numbers, phrases, or motion gestures to your webcam and your message appears live as captions, synthesized speech, and shareable overlays — **with 100% of inference running locally in your browser** (zero video leaves the device).
+Real-time client-side assistive communication for **Zoom**, **Google Meet**, **Microsoft Teams**, and **OBS**. Show ASL fingerspelling, ASL numbers, a few custom gesture shortcuts, or motion gestures to your webcam and your message appears live as captions, synthesized speech, and shareable overlays — **with 100% of inference running locally in your browser** (zero video leaves the device).
 
 ## Two ways to run it
 
@@ -69,8 +69,22 @@ features, confidences, or labels diverge. Run it before any deploy.
 | Category | Coverage |
 |----------|----------|
 | **Letters** | Full alphabet **A–Z** (ASL fingerspelling) |
-| **Numbers** | **0–9** |
-| **Words & phrases** | 50+ essentials: Hello, Thank you, Help, Water, Emergency, I love you, and more |
+| **Numbers** | **0–9**, standard ASL handshapes (use **Numbers** mode for 0, 2, 4, 6, 9) |
+| **Gesture shortcuts** | Hello, Yes, No, Help, Water, I love you and more — mostly custom shapes, **not ASL signs** |
+
+### What is measured and what isn't
+
+| Category | How it's recognised | Evidence |
+|---|---|---|
+| Letters A–Z | Neural net (3-seed ensemble) + rules for motion letters | Held-out photos: most letters ≥ 89%; weakest are P 49%, Q 62%, J 71%, Z 81%, K 82% |
+| Digits 0–9 | Geometric rules | Synthetic hand poses only — no real digit photos yet |
+| Gesture shortcuts | Geometric rules | Not measured on real photos |
+| Motion (J, Z, waves) | Sequence network | Trained and tested on synthetic trajectories only |
+
+ASL reuses handshapes: 0 is O, 2 is V, 4 is B, 6 is W and 9 is F. A single frame
+can't tell them apart, so **Letters** mode reads them as letters and **Numbers**
+mode reads them as digits. Of the gesture shortcuts, only *I love you* and the
+*Thank you* handshape come from ASL; the rest are invented to be easy to remember.
 
 Spell any word letter-by-letter, use quick word gestures, or combine both in one message.
 
@@ -124,7 +138,8 @@ python main.py --profile myname --conference --caption-only
 
 - Plain background, good lighting, hand fully in frame
 - Use **SPELL mode** (`M` to cycle) when spelling names or uncommon words
-- Use **WORDS mode** for fast phrases (Hello, Thank you, Help)
+- Use **WORDS mode** for the gesture shortcuts (Hello, Yes, Help)
+- Use **NUMBERS mode** for digits — 0, 2, 4, 6 and 9 share handshapes with O, V, B, W and F
 - Use **ALL mode** (default) for mixed conversation
 
 ## ML + Auto-Correct
@@ -135,7 +150,7 @@ The app uses **machine learning** to recognize gestures more accurately:
 |-----------|------|
 | `models/gesture_mlp.json` | 52-feature static neural network (`52 → 320 → 160 → 27`, A–Z + `NO_SIGN`) |
 | `models/sequence_mlp.json` | 128-feature temporal sequence network for dynamic & 2-hand signs |
-| Rule-based classifier | ASL letters, numbers, and phrases (600-case parity verified) |
+| Rule-based classifier | ASL digits, motion letters and gesture shortcuts (JS ↔ Python parity: 600 cases) |
 
 **Auto-spacing:** Pause briefly (~0.7s) after spelling letters — the app commits the word and adds a space.
 
@@ -255,8 +270,9 @@ Samples are stored in `data/gesture_landmarks.jsonl`, one JSON object per line:
 | Mode | Best for |
 |------|----------|
 | **ALL** | Everyday mixed use — words, letters, numbers |
-| **WORDS** | Fast conversation with common phrases |
+| **WORDS** | Gesture shortcuts only |
 | **SPELL** | Fingerspelling names, places, any word |
+| **NUMBERS** | Digits 0–9 only, so 0/2/4/6/9 aren't read as O/V/B/W/F |
 
 ## Full Alphabet (A–Z)
 
@@ -319,7 +335,7 @@ Hand Gesture Project/
 └── src/
     ├── asl_alphabet.py      # A–Z recognition
     ├── asl_numbers.py       # 0–9 recognition
-    ├── common_phrases.py    # 50+ word/phrase gestures
+    ├── common_phrases.py    # Gesture shortcuts (custom, not ASL)
     ├── finger_geometry.py   # Hand shape analysis
     ├── gesture_ensemble.py  # Model-first fusion + voting (same order as the web)
     ├── ml_gesture_model.py  # Custom neural network
@@ -532,9 +548,11 @@ training data.
 > That is fine for local experiments, but confirm terms before deploying a model
 > trained on it publicly. Use `--dataset` to point at a source you have cleared.
 
-### Word and phrase gestures
+### Gesture shortcuts (not standard ASL)
 
-Phrases use shapes chosen to be guessable rather than inherited:
+These are shortcuts, not ASL vocabulary — real ASL words mostly need motion
+and location, which a single-frame classifier can't see. Shapes were chosen to
+be guessable:
 
 | Gesture | Means | Why |
 |---|---|---|
@@ -596,12 +614,12 @@ the model's metadata is the number to trust.
 ### How a reading is decided
 
 1. **Your calibration samples**, when you have recorded any (highest priority)
-2. **The trained model**, for A–Z, when at least 70% confident
+2. **The trained model**, for A–Z, when at least 60% confident
 3. **Geometric rules** — `web/src/rules.js`, a port of `asl_alphabet.py`,
    `asl_numbers.py` and the phrase rules, verified against the Python originals
    by `tools/check_rules_parity.py` (0 mismatches over 600 hands)
 
-Digits and phrases are outside the model's vocabulary, so the rules own those
+Digits and gesture shortcuts are outside the model's vocabulary, so the rules own those
 outright. Which source is better on any given webcam is genuinely unknown — the
 model's accuracy is measured on posed photographs, not live video — so it stays
 switchable rather than assumed correct.
