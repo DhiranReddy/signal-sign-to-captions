@@ -1,14 +1,14 @@
 # Signal — real-time ASL fingerspelling to captions
 
 [![CI](https://github.com/DhiranReddy/signal-sign-to-captions/actions/workflows/ci.yml/badge.svg)](https://github.com/DhiranReddy/signal-sign-to-captions/actions/workflows/ci.yml)
-[![Live demo](https://img.shields.io/badge/Live%20demo-signal--captions.vercel.app-0e7a43?style=flat)](https://signal-captions.vercel.app)
+[![Live demo](https://img.shields.io/badge/Live%20demo-signal.dhiranreddy.cyou-0e7a43?style=flat)](https://signal.dhiranreddy.cyou)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Sign to your webcam and Signal turns ASL fingerspelling into live captions and
 speech for Zoom, Meet, Teams or OBS. Hand tracking and every neural network run
 **in your browser**: no video leaves the device, and there's no server to pay for.
 
-**[Try it → signal-captions.vercel.app](https://signal-captions.vercel.app)**
+**[Try it → signal.dhiranreddy.cyou](https://signal.dhiranreddy.cyou)**
 No camera? Press **Watch a demo** to see the real recognizer spell a phrase from recorded hand poses.
 
 ![Signal spelling HELLO WORLD in demo mode](docs/demo.gif)
