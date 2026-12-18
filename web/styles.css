@@ -607,6 +607,13 @@ main {
   margin-top: 4px;
 }
 
+.onboard-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
 .onboard-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1871,6 +1878,10 @@ html[data-theme="light"] .coach-feedback.aligned {
 
   .onboard h1 {
     font-size: clamp(23px, 6.4vw, 32px);
+  }
+
+  .onboard-chips {
+    display: none; /* decorative; makes room for both buttons and the note */
   }
 
   .topbar {

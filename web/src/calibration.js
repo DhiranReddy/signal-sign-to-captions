@@ -14,8 +14,8 @@
  * exactly as the Python pipeline does with its pixel-space tuples.
  */
 
-import { landmarksToFeatures } from "./features.js?v=37";
-import { framesToSequenceFeatures } from "./sequence.js?v=37";
+import { landmarksToFeatures } from "./features.js?v=38";
+import { framesToSequenceFeatures } from "./sequence.js?v=38";
 
 const STORAGE_KEY = "signal.calibration.v3";
 /** v2 rows stored the detector's raw handedness, which is flipped (see fromTasksHandedness). */

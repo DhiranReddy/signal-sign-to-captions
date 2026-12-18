@@ -6,6 +6,13 @@
 
 Real-time client-side assistive communication for **Zoom**, **Google Meet**, **Microsoft Teams**, and **OBS**. Show ASL fingerspelling, ASL numbers, a few custom gesture shortcuts, or motion gestures to your webcam and your message appears live as captions, synthesized speech, and shareable overlays — **with 100% of inference running locally in your browser** (zero video leaves the device).
 
+**No camera?** Press **Watch a demo** on the landing card. It plays real hand
+poses (held-out photos the model never trained on, picked by
+`tools/make_demo.py`) through the same pipeline a webcam frame takes:
+recognizer, hold-to-commit, autocorrect, captions and speech. `web/test/demo.test.mjs`
+replays it with the shipped model and fails if it doesn't spell "HELLO WORLD"
+exactly, without autocorrect.
+
 ## Two ways to run it
 
 | | Web app (`web/`) | Desktop / ML toolchain (`main.py`, `tools/`) |

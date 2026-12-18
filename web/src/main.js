@@ -16,42 +16,44 @@ import {
   MODE_WORDS,
   MODE_LETTERS,
   MODE_NUMBERS,
-} from "./classifier.js?v=37";
-import { SpellCorrector, WordProcessor } from "./words.js?v=37";
-import { COOLDOWN_MS, holdNeutral, holdUpdate, markCommitted } from "./commit.js?v=37";
-import { Speaker } from "./speech.js?v=37";
-import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=37";
-import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=37";
-import { Recognizer } from "./recognizer.js?v=37";
-import { fromTasksHandedness } from "./features.js?v=37";
-import { SequenceClassifier } from "./sequence.js?v=37";
-import { sfx } from "./audio.js?v=37";
+} from "./classifier.js?v=38";
+import { SpellCorrector, WordProcessor } from "./words.js?v=38";
+import { COOLDOWN_MS, holdNeutral, holdUpdate, markCommitted } from "./commit.js?v=38";
+import { DEMO_FPS, demoFrames } from "./demo.js?v=38";
+import { DEMO_POSES, DEMO_SIZE, DEMO_TEXT } from "./demo-data.js?v=38";
+import { Speaker } from "./speech.js?v=38";
+import { groupLabels, shapeFor, VOCABULARY } from "./guide.js?v=38";
+import { Calibration, SequenceRecorder, MIN_SAMPLES } from "./calibration.js?v=38";
+import { Recognizer } from "./recognizer.js?v=38";
+import { fromTasksHandedness } from "./features.js?v=38";
+import { SequenceClassifier } from "./sequence.js?v=38";
+import { sfx } from "./audio.js?v=38";
 import {
   INDEX_TIP,
   PINKY_TIP,
   WRIST,
   fingerStates,
   palmSize,
-} from "./geometry.js?v=37";
+} from "./geometry.js?v=38";
 import {
   CMD_BACK,
   CMD_CLEAR,
   CMD_SPACE,
   CMD_SPEAK,
   detectStudioCommand,
-} from "./commands.js?v=37";
-import { coachFeedback, PracticeSession } from "./practice.js?v=37";
-import { renderHand, hasDiagram } from "./handshape.js?v=37";
-import { GestureGuideController } from "./ui-guide.js?v=37";
-import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=37";
-import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=37";
-import { translatePhrase, translateText } from "./translate.js?v=37";
+} from "./commands.js?v=38";
+import { coachFeedback, PracticeSession } from "./practice.js?v=38";
+import { renderHand, hasDiagram } from "./handshape.js?v=38";
+import { GestureGuideController } from "./ui-guide.js?v=38";
+import { FloatingCaptionWindow, CaptionedClipRecorder } from "./pip.js?v=38";
+import { SessionStore, SpeechListener, buildTranscriptDownload } from "./session.js?v=38";
+import { translatePhrase, translateText } from "./translate.js?v=38";
 import {
   FrameBudgetMonitor,
   PERF_AUTO,
   formatTelemetryPill,
   formatTelemetryStatus,
-} from "./telemetry.js?v=37";
+} from "./telemetry.js?v=38";
 
 const TASKS_VERSION = "0.10.18";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}`;
@@ -121,7 +123,7 @@ const MODE_ORDER = [MODE_ALL, MODE_WORDS, MODE_LETTERS, MODE_NUMBERS];
 const el = (id) => document.getElementById(id);
 const dom = Object.fromEntries(
   [
-    "viewport", "video", "overlay", "onboard", "onboard-note", "start-btn",
+    "viewport", "video", "overlay", "onboard", "onboard-note", "start-btn", "demo-btn",
     "hud", "fps-pill", "mode-pill", "readout", "readout-label", "readout-pct",
     "readout-meter", "readout-meta", "readout-source", "readout-alt",
     "hold", "hold-fill", "hold-text",
@@ -198,6 +200,8 @@ const state = {
   guide: null,
   stream: null,
   running: false,
+  /** Camera-free demo playback: { frames, shown, start } while it plays. */
+  demo: null,
   currentLabel: null,
   holdStart: 0,
   cooldownUntil: 0,
@@ -277,6 +281,16 @@ function activateTab(tabName) {
 }
 
 /* ----------------------------------------------------------- load model */
+
+/** Load once; the boot preload, camera and demo all share the same promise. */
+let assetsPromise = null;
+function ensureAssets() {
+  assetsPromise ??= loadAssets().catch((error) => {
+    assetsPromise = null; // let a later click retry
+    throw error;
+  });
+  return assetsPromise;
+}
 
 async function loadAssets() {
   setStatus(dom.statusModel, "loading…");
@@ -391,11 +405,12 @@ async function listCameras() {
 }
 
 async function startCamera() {
+  if (state.demo) stopDemo();
   dom.startBtn.disabled = true;
   dom.startBtn.textContent = "Starting…";
 
   try {
-    if (!state.landmarker) await loadAssets();
+    await ensureAssets();
 
     state.stream?.getTracks().forEach((t) => t.stop());
     state.stream = await navigator.mediaDevices.getUserMedia({
@@ -457,6 +472,75 @@ function stopCamera() {
   if (dom.cameraToggleBtn) dom.cameraToggleBtn.textContent = "Resume camera";
   state.recognizer?.reset();
   refreshCalibrationUI();
+}
+
+/* ----------------------------------------------------------------- demo */
+
+/**
+ * Plays recorded hand poses through step(), the same path camera frames take,
+ * so the recognizer, hold timer, autocorrect, captions and speech run for
+ * real. Letters mode for its duration, whatever the visitor picked.
+ */
+async function startDemo() {
+  if (state.running || state.demo) return;
+  dom.demoBtn.disabled = true;
+  dom.demoBtn.textContent = "Loading model…";
+  let error = null;
+  await ensureAssets().catch((e) => { error = e; });
+  dom.demoBtn.disabled = false;
+  dom.demoBtn.textContent = "Watch a demo";
+  if (error) dom.onboardNote.textContent = `Could not load the model: ${error.message}`;
+  if (error || state.running || state.demo) return; // the camera started while it loaded
+  state.recognizer.setMode("letters");
+  state.recognizer.reset();
+  dom.overlay.width = DEMO_SIZE.width;
+  dom.overlay.height = DEMO_SIZE.height;
+  dom.viewport.classList.add("live", "demo");
+  dom.viewport.classList.remove("mirrored"); // the poses are already drawn as a right hand seen in a mirror
+  dom.hud.hidden = false;
+  dom.readout.hidden = false;
+  dom.modePill.textContent = `Demo · spelling “${DEMO_TEXT}”`;
+  dom.fpsPill.textContent = `${DEMO_FPS} fps replay`;
+  setStatus(dom.statusCamera, "demo");
+  state.demo = { frames: demoFrames(DEMO_TEXT, DEMO_POSES), shown: -1, start: performance.now() };
+  requestAnimationFrame(demoLoop);
+}
+
+function demoLoop() {
+  const demo = state.demo;
+  if (!demo) return;
+  const now = performance.now();
+  const due = Math.floor(((now - demo.start) * DEMO_FPS) / 1000);
+  if (due >= demo.frames.length) {
+    stopDemo();
+    toast("That was the real recognizer. Enable the camera to sign yourself.");
+    return;
+  }
+  if (due > demo.shown) {
+    demo.shown = due;
+    const hand = demo.frames[due];
+    const ctx = dom.overlay.getContext("2d");
+    ctx.clearRect(0, 0, dom.overlay.width, dom.overlay.height);
+    if (hand) drawSkeleton(ctx, hand, dom.overlay.width, dom.overlay.height);
+    step(hand, "Right", now);
+  }
+  requestAnimationFrame(demoLoop);
+}
+
+function stopDemo() {
+  state.demo = null;
+  dom.overlay.getContext("2d")?.clearRect(0, 0, dom.overlay.width, dom.overlay.height);
+  dom.viewport.classList.remove("live", "demo");
+  dom.viewport.classList.toggle("mirrored", settings.mirror);
+  dom.hud.hidden = true;
+  dom.readout.hidden = true;
+  dom.hold.hidden = true;
+  dom.demoBtn.disabled = false;
+  dom.demoBtn.textContent = "Watch again";
+  dom.modePill.textContent = MODE_PILLS[settings.mode];
+  setStatus(dom.statusCamera, "off");
+  state.recognizer?.setMode(settings.mode);
+  state.recognizer?.reset();
 }
 
 /* ------------------------------------------------------------ draw/loop */
@@ -1496,6 +1580,7 @@ function openPresenter() {
 
 function wire() {
   dom.startBtn.addEventListener("click", startCamera);
+  dom.demoBtn.addEventListener("click", startDemo);
 
   dom.themeToggleBtn?.addEventListener("click", () => {
     const next = settings.theme === "light" ? "dark" : "light";
@@ -1935,8 +2020,9 @@ function init() {
   if (!navigator.mediaDevices?.getUserMedia) {
     dom.startBtn.disabled = true;
     dom.onboardNote.textContent =
-      "This browser has no camera API. Try Chrome, Edge, or Safari over HTTPS.";
+      "This browser has no camera API. Try Chrome, Edge, or Safari over HTTPS, or watch the demo.";
     setStatus(dom.statusCamera, "unsupported", "bad");
+    dom.demoBtn.addEventListener("click", startDemo);
     return;
   }
 
@@ -1992,7 +2078,7 @@ function init() {
   refreshCoachUI();
   wire();
 
-  loadAssets().catch((error) => {
+  ensureAssets().catch((error) => {
     setStatus(dom.statusModel, "failed", "bad");
     dom.onboardNote.textContent = `Could not load the recognizer: ${error.message}`;
   });
